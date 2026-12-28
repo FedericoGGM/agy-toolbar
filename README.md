@@ -21,24 +21,62 @@ It reads the JSON session snapshot piped to `stdin` by `agy` and renders a compa
 
 Segments are joined in priority order and automatically dropped when `terminal_width` is narrow so the bar never wraps unexpectedly.
 
-## Build & Install
+## Quick Install
+
+Requires [Rust/Cargo](https://rustup.rs/).
+
+### One-liner (recommended)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/FedericoGGM/agy-toolbar/main/install.sh | bash
+```
+
+### From a local clone
+
+```bash
+git clone https://github.com/FedericoGGM/agy-toolbar.git
+cd agy-toolbar
+./install.sh
+```
+
+`install.sh` builds the release binary, installs it to `~/.local/bin/agy-toolbar`, and configures `statusLine` in `~/.gemini/antigravity-cli/settings.json` while preserving all existing settings.
+
+**Install options:**
+- `--install-dir <dir>` — Custom install directory (default: `~/.local/bin`)
+- `--stack` — Set `"stack_with_default": true` to keep the built-in status line above `agy-toolbar`
+- `--no-config` — Install the binary only without editing `settings.json`
+
+## Uninstall
+
+### One-liner
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/FedericoGGM/agy-toolbar/main/uninstall.sh | bash
+```
+
+### From a local clone
+
+```bash
+./uninstall.sh
+```
+
+`uninstall.sh` removes `~/.local/bin/agy-toolbar` and deletes the `statusLine` entry from `~/.gemini/antigravity-cli/settings.json` (only if it points to `agy-toolbar`), restoring the built-in status line.
+
+**Uninstall options:**
+- `--install-dir <dir>` — Custom install directory where the binary was installed
+- `--keep-config` — Remove the binary only; leave `settings.json` untouched
+- `--force-config` — Remove `statusLine` even if it points to a different command
+
+## Manual Build & Configuration
 
 ```bash
 cargo build --release
 ```
 
-Optionally install into `~/.cargo/bin`:
-
-```bash
-cargo install --path .
-```
-
-## Configure in `agy`
-
-Point `agy` to the compiled binary inside an active session:
+Then enable it inside an `agy` session:
 
 ```text
-/statusline /home/developer/agy-toolbar/target/release/agy-toolbar
+/statusline /path/to/agy-toolbar/target/release/agy-toolbar
 ```
 
 Or add it to `~/.gemini/antigravity-cli/settings.json`:
@@ -47,15 +85,13 @@ Or add it to `~/.gemini/antigravity-cli/settings.json`:
 {
   "statusLine": {
     "type": "command",
-    "command": "/home/developer/agy-toolbar/target/release/agy-toolbar",
+    "command": "/home/user/.local/bin/agy-toolbar",
     "padding": 0,
     "enabled": true,
     "stack_with_default": false
   }
 }
 ```
-
-Set `"stack_with_default": true` to keep the built-in status line above `agy-toolbar`.
 
 ## Local Testing
 
