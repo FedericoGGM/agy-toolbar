@@ -1,4 +1,32 @@
-/target
-Cargo.lock
+# Rust build artifacts & debug symbols
+# Note: Cargo.lock is intentionally tracked because this is a binary crate
+# (reproducible builds per Cargo guidelines).
+/target/
+**/*.rs.bk
+*.pdb
+
+# Coverage & profiling
+*.profraw
+*.profdata
+lcov.info
+
+# Environment & local files
+.env
+.env.*
+*.log
+*.tmp
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.iml
 *.swp
+*.swo
+*~
+
+# OS metadata
 .DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
