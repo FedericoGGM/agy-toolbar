@@ -51,16 +51,16 @@ cd agy-toolbar
 ### One-liner
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/FedericoGGM/agy-toolbar/main/uninstall.sh | bash
+curl -fsSL https://raw.githubusercontent.com/FedericoGGM/agy-toolbar/main/install.sh | bash -s -- --uninstall
 ```
 
 ### From a local clone
 
 ```bash
-./uninstall.sh
+./install.sh --uninstall
 ```
 
-`uninstall.sh` removes `~/.local/bin/agy-toolbar` and deletes the `statusLine` entry from `~/.gemini/antigravity-cli/settings.json` (only if it points to `agy-toolbar`), restoring the built-in status line.
+`--uninstall` removes `~/.local/bin/agy-toolbar` and deletes the `statusLine` entry from `~/.gemini/antigravity-cli/settings.json` (only if it points to `agy-toolbar`), restoring the built-in status line.
 
 **Uninstall options:**
 - `--install-dir <dir>` — Custom install directory where the binary was installed
