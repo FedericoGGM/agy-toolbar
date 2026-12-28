@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.jpg" alt="agy-toolbar — Fast Rust Status Bar for Antigravity CLI" width="100%" />
+</p>
+
 # agy-toolbar
 
 A fast, zero-lag Rust custom status bar for [Antigravity CLI (`agy`)](https://antigravity.google/docs/cli/statusline).
