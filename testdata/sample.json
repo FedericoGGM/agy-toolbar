@@ -1,0 +1,67 @@
+{
+  "cwd": "/home/developer/agy-toolbar",
+  "session_id": "12345678-abcd-ef01-2345-6789abcdef01",
+  "conversation_id": "12345678-abcd-ef01-2345-6789abcdef01",
+  "conversation_title": "Build custom Rust status bar",
+  "model": {
+    "id": "gemini-4-neon-medium",
+    "display_name": "Gemini Neon (Medium)",
+    "effort": "medium"
+  },
+  "workspace": {
+    "current_dir": "/home/developer/agy-toolbar",
+    "project_dir": "/home/developer/agy-toolbar"
+  },
+  "version": "1.4.5",
+  "context_window": {
+    "total_input_tokens": 88244,
+    "total_output_tokens": 61074,
+    "context_window_size": 1048576,
+    "used_percentage": 14.24,
+    "remaining_percentage": 85.76,
+    "current_usage": {
+      "input_tokens": 63382,
+      "output_tokens": 346,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 20857
+    }
+  },
+  "exceeds_200k_tokens": false,
+  "product": "antigravity",
+  "quota": {
+    "gemini-weekly": {
+      "remaining_fraction": 0.9378,
+      "reset_time": "2026-07-06T07:50:32Z",
+      "reset_in_seconds": 560580
+    }
+  },
+  "agent_state": "idle",
+  "vcs": {
+    "type": "git"
+  },
+  "cycle_mode": "plan",
+  "sandbox": {
+    "enabled": false
+  },
+  "subagents": [
+    {
+      "name": "research",
+      "role": "Codebase Explorer",
+      "status": "running"
+    },
+    {
+      "name": "review",
+      "role": "Diff Reviewer",
+      "status": "completed"
+    }
+  ],
+  "artifact_count": 2,
+  "plan_tier": "Pro",
+  "task_count": 1,
+  "terminal_width": 111,
+  "cost": {
+    "total_usd": 0.4213,
+    "subagent_usd": 0.085,
+    "estimated": false
+  }
+}

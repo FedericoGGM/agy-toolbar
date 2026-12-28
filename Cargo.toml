@@ -1,0 +1,17 @@
+[package]
+name = "agy-toolbar"
+version = "0.1.0"
+edition = "2021"
+description = "Fast, custom Rust status bar for Antigravity CLI (agy)"
+license = "MIT"
+repository = "https://github.com/FedericoGGM/agy-toolbar"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
