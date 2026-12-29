@@ -19,16 +19,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BIN_PATH = REPO_ROOT / "target" / "release" / "agy-toolbar"
 OUT_DIR = Path(__file__).resolve().parent
 
+USER_FONTS_DIR = Path.home() / ".local" / "share" / "fonts"
+
 FONT_REGULAR_PATHS = [
-    "/home/fgutierrez/.local/share/fonts/DejaVu Sans Mono for Powerline.ttf",
+    str(USER_FONTS_DIR / "DejaVu Sans Mono for Powerline.ttf"),
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
 ]
 FONT_BOLD_PATHS = [
-    "/home/fgutierrez/.local/share/fonts/DejaVu Sans Mono Bold for Powerline.ttf",
+    str(USER_FONTS_DIR / "DejaVu Sans Mono Bold for Powerline.ttf"),
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
 ]
 FONT_ITALIC_PATHS = [
-    "/home/fgutierrez/.local/share/fonts/DejaVu Sans Mono Oblique for Powerline.ttf",
+    str(USER_FONTS_DIR / "DejaVu Sans Mono Oblique for Powerline.ttf"),
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf",
 ]
 FONT_FALLBACK_PATHS = [
