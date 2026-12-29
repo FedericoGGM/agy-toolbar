@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Lint, Format & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure GitLab credentials for private ci-hub submodule
+        env:
+          GITLAB_CI_HUB_USER: ${{ secrets.GITLAB_CI_HUB_USER }}
+          GITLAB_CI_HUB_TOKEN: ${{ secrets.GITLAB_CI_HUB_TOKEN }}
+        run: |
+          if [ -z "${GITLAB_CI_HUB_USER}" ] || [ -z "${GITLAB_CI_HUB_TOKEN}" ]; then
+            echo "::error::Missing GITLAB_CI_HUB_USER or GITLAB_CI_HUB_TOKEN repository secrets required to clone private ci-hub submodule."
+            exit 1
+          fi
+          git config --global url."https://${GITLAB_CI_HUB_USER}:${GITLAB_CI_HUB_TOKEN}@gitlab.com/fggm-devops-tools/gs-ci-hub.git".insteadOf "https://gitlab.com/fggm-devops-tools/gs-ci-hub.git"
+
+      - name: Checkout repository with ci-hub submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain (rustfmt & clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install ShellCheck
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck
+
+      - name: Run gs-ci-hub validations
+        run: ./ci-hub/bin/ci-lint all .
+
+      - name: Run unit tests
+        run: cargo test --all-targets

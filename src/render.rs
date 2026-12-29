@@ -186,7 +186,11 @@ fn build_line2(p: &StatusPayload, use_color: bool) -> Vec<String> {
     }
     if let Some(tasks) = p.task_count.filter(|&n| n > 0) {
         let label = if tasks == 1 { "task" } else { "tasks" };
-        activity.push(paint(&format!("{tasks} {label}"), TEXT_SECONDARY, use_color));
+        activity.push(paint(
+            &format!("{tasks} {label}"),
+            TEXT_SECONDARY,
+            use_color,
+        ));
     }
     if let Some(artifacts) = p.artifact_count.filter(|&n| n > 0) {
         let label = if artifacts == 1 {
@@ -263,7 +267,11 @@ fn format_context(ctx: &ContextWindow, exceeds_200k: bool, use_color: bool) -> O
         ),
         (true, None) => format!(
             " {}",
-            paint(&format!("({})", format_tokens(used_tokens)), MUTED, use_color)
+            paint(
+                &format!("({})", format_tokens(used_tokens)),
+                MUTED,
+                use_color
+            )
         ),
         (false, None) => String::new(),
     };
@@ -272,7 +280,9 @@ fn format_context(ctx: &ContextWindow, exceeds_200k: bool, use_color: bool) -> O
     let open = paint("[", fill_color, use_color);
     let close_pct = paint(&format!("] {clamped:.1}%"), fill_color, use_color);
 
-    Some(format!("{label} {open}{bar}{close_pct}{warn}{token_detail}"))
+    Some(format!(
+        "{label} {open}{bar}{close_pct}{warn}{token_detail}"
+    ))
 }
 
 fn format_cache_hit(ctx: &ContextWindow, use_color: bool) -> Option<String> {
@@ -305,7 +315,11 @@ fn format_cost(cost: &CostInfo, use_color: bool) -> Option<String> {
         .map(|s| format!(" (+{} sub)", format_usd(s)))
         .unwrap_or_default();
 
-    Some(paint(&format!("{prefix}{formatted}{sub}"), AMBER, use_color))
+    Some(paint(
+        &format!("{prefix}{formatted}{sub}"),
+        AMBER,
+        use_color,
+    ))
 }
 
 fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, use_color: bool) -> Option<String> {
@@ -328,7 +342,12 @@ fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, use_color: bool) -> Opti
     let reset = bucket
         .reset_in_seconds
         .filter(|&s| s > 0)
-        .map(|s| format!(" {}", paint(&format!("({})", format_duration(s)), MUTED, use_color)))
+        .map(|s| {
+            format!(
+                " {}",
+                paint(&format!("({})", format_duration(s)), MUTED, use_color)
+            )
+        })
         .unwrap_or_default();
 
     Some(format!(
@@ -484,15 +503,17 @@ mod tests {
 
     #[test]
     fn renders_zero_context_bar_with_recessed_empty_slots_and_capacity() {
-        let mut payload = StatusPayload::default();
-        payload.agent_state = Some("idle".into());
-        payload.context_window = Some(ContextWindow {
-            total_input_tokens: Some(0),
-            total_output_tokens: Some(0),
-            context_window_size: Some(1_048_576),
-            used_percentage: Some(0.0),
+        let payload = StatusPayload {
+            agent_state: Some("idle".into()),
+            context_window: Some(ContextWindow {
+                total_input_tokens: Some(0),
+                total_output_tokens: Some(0),
+                context_window_size: Some(1_048_576),
+                used_percentage: Some(0.0),
+                ..Default::default()
+            }),
             ..Default::default()
-        });
+        };
 
         let colored = render_with_color(&payload, true);
         assert!(colored.contains(BAR_EMPTY_EMERALD));

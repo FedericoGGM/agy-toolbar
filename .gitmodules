@@ -1,0 +1,3 @@
+[submodule "ci-hub"]
+	path = ci-hub
+	url = https://gitlab.com/fggm-devops-tools/gs-ci-hub.git
