@@ -81,14 +81,20 @@ Segments are joined in priority order and automatically dropped when `terminal_w
 
 ### Icon Sets (`--icons`)
 - `none` *(default)* — Text-only labels, no icon glyphs required
-- `unicode` — Standard Unicode symbols
-- `nerd` — Nerd Font glyphs (requires a Nerd Font in your terminal)
+- `unicode` — Standard Unicode symbols (`◆`, `◎`, `⚡`, `▪`, `⎇`, `◔`, `⋮`). Note that the branch symbol is `⎇` (`U+2387`, *Alternative Key Symbol*) rather than a dedicated git fork glyph, and its width/spacing can vary by terminal font.
+- `nerd` — Nerd Font glyphs (including the git branch glyph `\u{e725}` and folder/model/agent icons). Requires a Nerd Font configured in your **local terminal emulator** (for example: *JetBrainsMono Nerd Font*, *FiraCode Nerd Font*, or *MesloLGS NF*). If icons appear as `?` or missing-glyph boxes, your terminal font does not include Nerd Font glyphs — switch back with:
+  ```bash
+  agy-toolbar --set icons=unicode
+  ```
 
 ### Animations, Spinners & Flashes
-- **Animation mode (`--anim`)**: `off` *(default)*, `subtle`, `full` (300 ms tick)
+- **Animation mode (`--anim`)**: `off` *(default)*, `subtle`, `full` (300 ms tick). To enable session-delta flashes (including compaction), set `subtle` or `full`:
+  ```bash
+  agy-toolbar --set anim=subtle
+  ```
 - **Spinner style (`--spinner`)**: `braille` *(default)*, `orbit`, `pulse`, `wave`, `ascii`
 - **Urgent blink (`urgent_blink`)**: Enabled by default (`true`); applies SGR blink to urgent attention states
-- **Ephemeral session-delta flashes**: Short 2.5 s indicators triggered by session changes between renders:
+- **Ephemeral session-delta flashes**: Short 2.5 s indicators triggered by session changes between renders (skipped when `anim` is `off`):
   - **Compaction** — shown when total input tokens drop by at least `10,000`
   - **Turn timer** — displays elapsed turn duration on completion
   - **Cost pop** — highlights USD jumps of `≥ $0.01`
