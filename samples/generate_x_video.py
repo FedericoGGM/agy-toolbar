@@ -496,22 +496,6 @@ def draw_vector_glyph(
         draw.rectangle([x + pad, bot - bh, x + w - pad - 1, bot], fill=fg)
         return True
 
-    if ch in ("▰", "▱"):
-        top = y + h * 0.27
-        bot = y + h * 0.73
-        slant = w * 0.22
-        pts = [
-            (x + slant + 1, top),
-            (x + w - 1, top),
-            (x + w - slant - 1, bot),
-            (x + 1, bot),
-        ]
-        if ch == "▰":
-            draw.polygon(pts, fill=fg)
-        else:
-            draw.polygon(pts, outline=fg, fill=None)
-        return True
-
     if 0x2800 <= code <= 0x28FF:
         pattern = code - 0x2800
         dot_positions = [
@@ -536,38 +520,10 @@ def draw_vector_glyph(
                 draw.ellipse([px - r, py - r, px + r, py + r], fill=fg)
         return True
 
-    if ch in ("◐", "◓", "◑", "◒", "◔", "◕"):
-        r = min(w, h) * 0.39
-        bbox = [cx - r, cy - r, cx + r, cy + r]
-        angles = {
-            "◐": (90, 270),
-            "◓": (180, 360),
-            "◑": (270, 90),
-            "◒": (0, 180),
-            "◔": (270, 360),
-            "◕": (0, 270),
-        }
-        start, end = angles[ch]
-        draw.ellipse(bbox, outline=fg, width=1)
-        draw.pieslice(bbox, start=start, end=end, fill=fg)
-        return True
-
     if ch == "⋮":
         r = max(1.3, min(w, h) * 0.09)
         for dy in (-h * 0.24, 0.0, h * 0.24):
             draw.ellipse([cx - r, cy + dy - r, cx + r, cy + dy + r], fill=fg)
-        return True
-
-    if ch == "▪":
-        r = min(w, h) * 0.24
-        draw.rectangle([cx - r, cy - r, cx + r, cy + r], fill=fg)
-        return True
-
-    if ch == "◎":
-        ro = min(w, h) * 0.38
-        ri = min(w, h) * 0.16
-        draw.ellipse([cx - ro, cy - ro, cx + ro, cy + ro], outline=fg, width=1)
-        draw.ellipse([cx - ri, cy - ri, cx + ri, cy + ri], fill=fg)
         return True
 
     if ch == "●":
@@ -583,11 +539,6 @@ def draw_vector_glyph(
     if ch == "∙":
         r = max(1.5, min(w, h) * 0.16)
         draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=fg)
-        return True
-
-    if ch == "◆":
-        r = min(w, h) * 0.33
-        draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)], fill=fg)
         return True
 
     if ch == "│":
@@ -631,27 +582,6 @@ def draw_vector_glyph(
             (x + w * 0.88, y + h * 0.26),
         ]
         draw.line(pts, fill=fg, width=2, joint="curve")
-        return True
-
-    if ch == "⎇":
-        lx = x + w * 0.30
-        rx = x + w * 0.72
-        draw.line([(lx, y + h * 0.26), (lx, y + h * 0.74)], fill=fg, width=2)
-        draw.line([(lx, y + h * 0.58), (rx, y + h * 0.34)], fill=fg, width=2)
-        for px, py in ((lx, y + h * 0.25), (lx, y + h * 0.75), (rx, y + h * 0.32)):
-            draw.ellipse([px - 2.1, py - 2.1, px + 2.1, py + 2.1], fill=fg)
-        return True
-
-    if ch == "⚡":
-        pts = [
-            (x + w * 0.62, y + h * 0.16),
-            (x + w * 0.20, y + h * 0.54),
-            (x + w * 0.52, y + h * 0.54),
-            (x + w * 0.36, y + h * 0.85),
-            (x + w * 0.82, y + h * 0.46),
-            (x + w * 0.50, y + h * 0.46),
-        ]
-        draw.polygon(pts, fill=fg)
         return True
 
     if ch == "❯":
@@ -1192,7 +1122,7 @@ THEME_SWITCHES: list[ThemeSwitch] = [
         chip_label="tokyo-night · capsules",
         toast_badge="THEME",
         toast_title="tokyo-night · capsules · smooth",
-        toast_cmd="$ agy-toolbar --set theme=tokyo-night style=capsules",
+        toast_cmd="$ agy-toolbar --set theme=tokyo-night style=capsules bar=smooth icons=unicode",
     ),
     ThemeSwitch(
         time_s=7.1,
@@ -1214,7 +1144,7 @@ THEME_SWITCHES: list[ThemeSwitch] = [
         chip_label="catppuccin-mocha · parallelogram",
         toast_badge="THEME",
         toast_title="catppuccin-mocha · minimal · parallelogram",
-        toast_cmd="$ agy-toolbar --set theme=catppuccin-mocha bar=parallelogram",
+        toast_cmd="$ agy-toolbar --set theme=catppuccin-mocha bar=parallelogram icons=unicode",
     ),
     ThemeSwitch(
         time_s=10.4,
@@ -1234,7 +1164,7 @@ THEME_SWITCHES: list[ThemeSwitch] = [
         chip_label="dracula · capsules",
         toast_badge="THEME",
         toast_title="dracula · capsules · blocks",
-        toast_cmd="$ agy-toolbar --set theme=dracula style=capsules",
+        toast_cmd="$ agy-toolbar --set theme=dracula style=capsules bar=blocks icons=none",
     ),
     ThemeSwitch(
         time_s=13.5,
@@ -1256,7 +1186,7 @@ THEME_SWITCHES: list[ThemeSwitch] = [
         chip_label="nord · wave",
         toast_badge="THEME",
         toast_title="nord · minimal · wave spinner",
-        toast_cmd="$ agy-toolbar --set theme=nord spinner=wave",
+        toast_cmd="$ agy-toolbar --set theme=nord bar=smooth icons=unicode spinner=wave",
     ),
     ThemeSwitch(
         time_s=15.2,
@@ -1278,7 +1208,7 @@ THEME_SWITCHES: list[ThemeSwitch] = [
         chip_label="gruvbox · dots",
         toast_badge="THEME",
         toast_title="gruvbox · capsules · dots",
-        toast_cmd="$ agy-toolbar --set theme=gruvbox bar=dots",
+        toast_cmd="$ agy-toolbar --set theme=gruvbox style=capsules bar=dots spinner=pulse",
     ),
     ThemeSwitch(
         time_s=17.0,
@@ -1298,7 +1228,7 @@ THEME_SWITCHES: list[ThemeSwitch] = [
         chip_label="cyberpunk · capsules",
         toast_badge="THEME",
         toast_title="cyberpunk · capsules · live flashes",
-        toast_cmd="$ agy-toolbar --set theme=cyberpunk style=capsules",
+        toast_cmd="$ agy-toolbar --set theme=cyberpunk style=capsules anim=full icons=unicode",
     ),
     ThemeSwitch(
         time_s=20.6,
@@ -1318,7 +1248,7 @@ THEME_SWITCHES: list[ThemeSwitch] = [
         chip_label="chameleon · auto",
         toast_badge="CHAMELEON",
         toast_title="chameleon · adapts to active model",
-        toast_cmd="$ agy-toolbar --set theme=chameleon",
+        toast_cmd="$ agy-toolbar --set theme=chameleon style=minimal bar=smooth icons=unicode",
     ),
     ThemeSwitch(
         time_s=21.8,
@@ -1826,11 +1756,12 @@ class VideoCompositor:
         self.tb_reg = _load_font(FONT_MONO_REG, 18)
         self.tb_bold = _load_font(FONT_MONO_BOLD, 18)
         self.tb_italic = _load_font(FONT_MONO_ITALIC, 18)
+        self.tb_sym_fallback = _load_font(["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"], 18)
 
         self.ui_reg = _load_font(FONT_SANS_REG, 14)
         self.ui_bold = _load_font(FONT_SANS_BOLD, 14)
         self.toast_title_font = _load_font(FONT_SANS_BOLD, 17)
-        self.toast_cmd_font = _load_font(FONT_MONO_REG, 14)
+        self.toast_cmd_font = _load_font(FONT_MONO_REG, 11)
         self.toast_badge_font = _load_font(FONT_SANS_BOLD, 11)
 
         # Precompute normalized 1/4-res radial & vertical gradient masks for fast backdrop rendering
@@ -2156,10 +2087,15 @@ class VideoCompositor:
                     continue
 
                 if not draw_vector_glyph(draw, ch, x, y, tb_cell_w, tb_cell_h, fg):
-                    font = (
-                        self.tb_bold if st.bold else (self.tb_italic if st.italic else self.tb_reg)
-                    )
-                    draw.text((x, y + 4), ch, font=font, fill=fg)
+                    if ch == "⎇":
+                        draw.text((x, y + 4), ch, font=self.tb_sym_fallback, fill=fg)
+                    else:
+                        font = (
+                            self.tb_bold
+                            if st.bold
+                            else (self.tb_italic if st.italic else self.tb_reg)
+                        )
+                        draw.text((x, y + 4), ch, font=font, fill=fg)
 
                 if st.underline:
                     uy = y + tb_cell_h - 4
@@ -2227,7 +2163,7 @@ class VideoCompositor:
                 fill=(*theme.fg, a_fg),
             )
             draw.text(
-                (tx0 + 28, ty0 + 50),
+                (tx0 + 28, ty0 + 52),
                 cur_sw.toast_cmd,
                 font=self.toast_cmd_font,
                 fill=(*theme.dim, a_fg),
