@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BIN_PATH = REPO_ROOT / "target" / "release" / "agy-toolbar"
-OUT_VIDEO = REPO_ROOT / "agy-toolbar-v0.1.0-x.mp4"
+OUT_VIDEO = REPO_ROOT / "samples" / "agy-toolbar-v0.1.0-x.mp4"
 
 WIDTH = 1920
 HEIGHT = 1080
