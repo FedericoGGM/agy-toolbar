@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import copy
 import json
 import os
 import re
@@ -13,7 +12,6 @@ import time
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -41,13 +39,13 @@ FONT_FALLBACK_PATHS = [
 # Card styling palettes
 DARK_CARD = {
     "outer": (7, 9, 14),
-    "bg": (11, 13, 20),       # #0b0d14
-    "header": (18, 21, 32),   # #121520
-    "border": (38, 44, 64),   # #262c40
-    "title": (148, 160, 194), # #94a0c2
-    "fg": (205, 214, 244),    # #cdd6f4
+    "bg": (11, 13, 20),  # #0b0d14
+    "header": (18, 21, 32),  # #121520
+    "border": (38, 44, 64),  # #262c40
+    "title": (148, 160, 194),  # #94a0c2
+    "fg": (205, 214, 244),  # #cdd6f4
     "ansi": [
-        (30, 34, 48),     # 0 black
+        (30, 34, 48),  # 0 black
         (243, 139, 168),  # 1 red
         (166, 227, 161),  # 2 green
         (249, 226, 175),  # 3 yellow
@@ -55,7 +53,7 @@ DARK_CARD = {
         (203, 166, 247),  # 5 magenta
         (148, 226, 213),  # 6 cyan
         (186, 194, 222),  # 7 white
-        (88, 91, 112),    # 8 bright black
+        (88, 91, 112),  # 8 bright black
         (243, 139, 168),  # 9 bright red
         (166, 227, 161),  # 10 bright green
         (249, 226, 175),  # 11 bright yellow
@@ -68,30 +66,31 @@ DARK_CARD = {
 
 LIGHT_CARD = {
     "outer": (220, 224, 232),
-    "bg": (239, 241, 245),    # #eff1f5 (catppuccin-latte base)
-    "header": (230, 233, 239),# #e6e9ef (catppuccin-latte mantle)
-    "border": (188, 192, 204),# #bcc0cc
-    "title": (92, 95, 119),   # #5c5f77
-    "fg": (76, 79, 105),      # #4c4f69
+    "bg": (239, 241, 245),  # #eff1f5 (catppuccin-latte base)
+    "header": (230, 233, 239),  # #e6e9ef (catppuccin-latte mantle)
+    "border": (188, 192, 204),  # #bcc0cc
+    "title": (92, 95, 119),  # #5c5f77
+    "fg": (76, 79, 105),  # #4c4f69
     "ansi": [
-        (76, 79, 105),    # 0 black
-        (210, 15, 57),    # 1 red
-        (64, 160, 43),    # 2 green
-        (223, 142, 29),   # 3 yellow
-        (30, 102, 245),   # 4 blue
-        (136, 57, 239),   # 5 magenta
-        (23, 146, 153),   # 6 cyan
+        (76, 79, 105),  # 0 black
+        (210, 15, 57),  # 1 red
+        (64, 160, 43),  # 2 green
+        (223, 142, 29),  # 3 yellow
+        (30, 102, 245),  # 4 blue
+        (136, 57, 239),  # 5 magenta
+        (23, 146, 153),  # 6 cyan
         (172, 176, 190),  # 7 white
         (108, 111, 133),  # 8 bright black
-        (210, 15, 57),    # 9 bright red
-        (64, 160, 43),    # 10 bright green
-        (223, 142, 29),   # 11 bright yellow
-        (30, 102, 245),   # 12 bright blue
+        (210, 15, 57),  # 9 bright red
+        (64, 160, 43),  # 10 bright green
+        (223, 142, 29),  # 11 bright yellow
+        (30, 102, 245),  # 12 bright blue
         (234, 118, 203),  # 13 bright magenta
-        (4, 165, 229),    # 14 bright cyan
-        (76, 79, 105),    # 15 bright white
+        (4, 165, 229),  # 14 bright cyan
+        (76, 79, 105),  # 15 bright white
     ],
 }
+
 
 # Build xterm 256-color table (indices 16..255).
 def _xterm_256(idx: int, ansi16: list[tuple[int, int, int]]) -> tuple[int, int, int]:
@@ -120,8 +119,8 @@ def _blend(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> tupl
 
 @dataclass(frozen=True)
 class Style:
-    fg: Optional[tuple[int, int, int]] = None
-    bg: Optional[tuple[int, int, int]] = None
+    fg: tuple[int, int, int] | None = None
+    bg: tuple[int, int, int] | None = None
     bold: bool = False
     dim: bool = False
     italic: bool = False
@@ -131,9 +130,9 @@ class Style:
 
 
 ANSI_TOKEN_RE = re.compile(
-    r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"   # OSC
-    r"|\x1b\[([0-9;:?]*)([@-~])"           # CSI
-    r"|\x1b[@-Z\\-_]"                      # other 2-byte ESC
+    r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC
+    r"|\x1b\[([0-9;:?]*)([@-~])"  # CSI
+    r"|\x1b[@-Z\\-_]"  # other 2-byte ESC
 )
 
 
@@ -148,9 +147,7 @@ def parse_ansi_lines(text: str, palette: dict) -> list[list[tuple[str, Style]]]:
         for ch in chunk:
             if ch == "\n":
                 lines.append([])
-            elif ch == "\r":
-                continue
-            elif ord(ch) < 32 or ch in ("\ufe0e", "\ufe0f", "\u200d"):
+            elif ch == "\r" or ord(ch) < 32 or ch in ("\ufe0e", "\ufe0f", "\u200d"):
                 continue
             else:
                 lines[-1].append((ch, style))
@@ -266,9 +263,7 @@ def parse_ansi_lines(text: str, palette: dict) -> list[list[tuple[str, Style]]]:
     for ch in tail:
         if ch == "\n":
             lines.append([])
-        elif ch == "\r":
-            continue
-        elif ord(ch) < 32 or ch in ("\ufe0e", "\ufe0f", "\u200d"):
+        elif ch == "\r" or ord(ch) < 32 or ch in ("\ufe0e", "\ufe0f", "\u200d"):
             continue
         else:
             lines[-1].append((ch, style))
@@ -297,9 +292,7 @@ class TerminalRenderer:
         self.font_italic = _load_font(FONT_ITALIC_PATHS, font_size)
         self.font_title = _load_font(FONT_REGULAR_PATHS, 12)
         self.fallbacks = [
-            ImageFont.truetype(p, size=font_size)
-            for p in FONT_FALLBACK_PATHS
-            if os.path.exists(p)
+            ImageFont.truetype(p, size=font_size) for p in FONT_FALLBACK_PATHS if os.path.exists(p)
         ]
 
     def _draw_vector_glyph(
@@ -472,12 +465,16 @@ class TerminalRenderer:
         if ch == "↓":
             mx = cx
             draw.line([(mx, y + h * 0.24), (mx, y + h * 0.76)], fill=fg, width=2)
-            draw.polygon([(mx, y + h * 0.80), (mx - 3.6, y + h * 0.56), (mx + 3.6, y + h * 0.56)], fill=fg)
+            draw.polygon(
+                [(mx, y + h * 0.80), (mx - 3.6, y + h * 0.56), (mx + 3.6, y + h * 0.56)], fill=fg
+            )
             return True
         if ch == "↑":
             mx = cx
             draw.line([(mx, y + h * 0.24), (mx, y + h * 0.76)], fill=fg, width=2)
-            draw.polygon([(mx, y + h * 0.20), (mx - 3.6, y + h * 0.44), (mx + 3.6, y + h * 0.44)], fill=fg)
+            draw.polygon(
+                [(mx, y + h * 0.20), (mx - 3.6, y + h * 0.44), (mx + 3.6, y + h * 0.44)], fill=fg
+            )
             return True
         if ch == "✓":
             pts = [
@@ -516,9 +513,9 @@ class TerminalRenderer:
         palette: dict = DARK_CARD,
         blink_phase: bool = False,
         min_cols: int = 80,
-        fixed_cols: Optional[int] = None,
-        fixed_rows: Optional[int] = None,
-        badge: Optional[tuple[str, tuple[int, int, int]]] = None,
+        fixed_cols: int | None = None,
+        fixed_rows: int | None = None,
+        badge: tuple[str, tuple[int, int, int]] | None = None,
     ) -> Image.Image:
         lines = parse_ansi_lines(ansi_text, palette)
         max_cols = max((len(line) for line in lines), default=1)
@@ -558,8 +555,12 @@ class TerminalRenderer:
             width=1,
         )
         # Square off bottom of header
-        draw.rectangle([cx0 + 1, cy0 + header_h - 10, cx1 - 1, cy0 + header_h], fill=palette["header"])
-        draw.line([(cx0 + 1, cy0 + header_h), (cx1 - 1, cy0 + header_h)], fill=palette["border"], width=1)
+        draw.rectangle(
+            [cx0 + 1, cy0 + header_h - 10, cx1 - 1, cy0 + header_h], fill=palette["header"]
+        )
+        draw.line(
+            [(cx0 + 1, cy0 + header_h), (cx1 - 1, cy0 + header_h)], fill=palette["border"], width=1
+        )
 
         # macOS window dots
         dot_y = cy0 + header_h // 2
@@ -579,7 +580,13 @@ class TerminalRenderer:
             bx0 = bx1 - bw - 16
             by0 = cy0 + 7
             by1 = cy0 + header_h - 7
-            draw.rounded_rectangle([bx0, by0, bx1, by1], radius=5, fill=_blend(palette["header"], bcol, 0.22), outline=bcol, width=1)
+            draw.rounded_rectangle(
+                [bx0, by0, bx1, by1],
+                radius=5,
+                fill=_blend(palette["header"], bcol, 0.22),
+                outline=bcol,
+                width=1,
+            )
             draw.text((bx0 + 8, by0 + 2), btext, font=self.font_title, fill=bcol)
 
         # Text area
@@ -606,7 +613,11 @@ class TerminalRenderer:
                     continue
 
                 if not self._draw_vector_glyph(draw, ch, x, y, fg, bg):
-                    font = self.font_bold if st.bold else (self.font_italic if st.italic else self.font_reg)
+                    font = (
+                        self.font_bold
+                        if st.bold
+                        else (self.font_italic if st.italic else self.font_reg)
+                    )
                     draw.text((x, y + 3), ch, font=font, fill=fg)
 
                 if st.underline:
@@ -620,7 +631,7 @@ def run_toolbar(
     payload: dict,
     args: list[str],
     tick: int,
-    xdg_runtime_dir: Optional[str] = None,
+    xdg_runtime_dir: str | None = None,
 ) -> str:
     env = os.environ.copy()
     env["COLORTERM"] = "truecolor"
@@ -658,7 +669,7 @@ def base_payload(
     subagent_usd: float = 0.08,
     quota_frac: float = 0.84,
     tool_confirm: bool = False,
-    subagents: Optional[list[dict]] = None,
+    subagents: list[dict] | None = None,
     session_id: str = "demo-session-gif-01",
     term_width: int = 104,
 ) -> dict:
@@ -715,7 +726,9 @@ def base_payload(
     }
 
 
-def save_gif(frames: list[Image.Image], durations_ms: list[int], out_path: Path, colors: int = 128) -> None:
+def save_gif(
+    frames: list[Image.Image], durations_ms: list[int], out_path: Path, colors: int = 128
+) -> None:
     # Unify dimensions to max width/height (centered or top-left on outer bg)
     max_w = max(f.width for f in frames)
     max_h = max(f.height for f in frames)
@@ -771,7 +784,9 @@ def gen_antigravity_default(renderer: TerminalRenderer) -> None:
     cols = max(max(len(ln) for ln in parse_ansi_lines(a, DARK_CARD)) for a in ansi_frames)
     rows = max(len(parse_ansi_lines(a, DARK_CARD)) for a in ansi_frames)
     frames = [
-        renderer.render_card(a, title, DARK_CARD, blink_phase=(i % 2 == 1), fixed_cols=cols, fixed_rows=rows)
+        renderer.render_card(
+            a, title, DARK_CARD, blink_phase=(i % 2 == 1), fixed_cols=cols, fixed_rows=rows
+        )
         for i, a in enumerate(ansi_frames)
     ]
     save_gif(frames, [300] * len(frames), OUT_DIR / "antigravity-default.gif", colors=128)
@@ -870,12 +885,18 @@ def gen_themes_showcase(renderer: TerminalRenderer) -> None:
 
 def gen_capsules_smooth(renderer: TerminalRenderer) -> None:
     args = [
-        "--theme", "tokyo-night",
-        "--style", "capsules",
-        "--bar", "smooth",
-        "--icons", "unicode",
-        "--anim", "full",
-        "--spinner", "orbit",
+        "--theme",
+        "tokyo-night",
+        "--style",
+        "capsules",
+        "--bar",
+        "smooth",
+        "--icons",
+        "unicode",
+        "--anim",
+        "full",
+        "--spinner",
+        "orbit",
     ]
     title = "agy-toolbar --theme tokyo-night --style capsules --bar smooth --icons unicode --spinner orbit"
     ansi_frames = []
@@ -893,7 +914,9 @@ def gen_capsules_smooth(renderer: TerminalRenderer) -> None:
     cols = max(max(len(ln) for ln in parse_ansi_lines(a, DARK_CARD)) for a in ansi_frames)
     rows = max(len(parse_ansi_lines(a, DARK_CARD)) for a in ansi_frames)
     frames = [
-        renderer.render_card(a, title, DARK_CARD, blink_phase=(i % 2 == 1), fixed_cols=cols, fixed_rows=rows)
+        renderer.render_card(
+            a, title, DARK_CARD, blink_phase=(i % 2 == 1), fixed_cols=cols, fixed_rows=rows
+        )
         for i, a in enumerate(ansi_frames)
     ]
     save_gif(frames, [300] * len(frames), OUT_DIR / "capsules-smooth-nerd.gif", colors=128)
@@ -901,12 +924,18 @@ def gen_capsules_smooth(renderer: TerminalRenderer) -> None:
 
 def gen_ascii_minimal(renderer: TerminalRenderer) -> None:
     args = [
-        "--theme", "ansi16",
-        "--style", "ascii",
-        "--bar", "blocks",
-        "--icons", "none",
-        "--anim", "subtle",
-        "--spinner", "ascii",
+        "--theme",
+        "ansi16",
+        "--style",
+        "ascii",
+        "--bar",
+        "blocks",
+        "--icons",
+        "none",
+        "--anim",
+        "subtle",
+        "--spinner",
+        "ascii",
     ]
     title = "agy-toolbar --theme ansi16 --style ascii --bar blocks --icons none --anim subtle --spinner ascii"
     ansi_frames = []
@@ -924,7 +953,9 @@ def gen_ascii_minimal(renderer: TerminalRenderer) -> None:
     cols = max(max(len(ln) for ln in parse_ansi_lines(a, DARK_CARD)) for a in ansi_frames)
     rows = max(len(parse_ansi_lines(a, DARK_CARD)) for a in ansi_frames)
     frames = [
-        renderer.render_card(a, title, DARK_CARD, blink_phase=(i % 2 == 1), fixed_cols=cols, fixed_rows=rows)
+        renderer.render_card(
+            a, title, DARK_CARD, blink_phase=(i % 2 == 1), fixed_cols=cols, fixed_rows=rows
+        )
         for i, a in enumerate(ansi_frames)
     ]
     save_gif(frames, [300] * len(frames), OUT_DIR / "ascii-minimal.gif", colors=64)
@@ -1012,7 +1043,9 @@ def gen_urgent_and_flashes(renderer: TerminalRenderer) -> None:
 
 def main() -> None:
     if not BIN_PATH.exists():
-        raise SystemExit(f"Release binary not found at {BIN_PATH}. Build with `cargo build --release` first.")
+        raise SystemExit(
+            f"Release binary not found at {BIN_PATH}. Build with `cargo build --release` first."
+        )
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     renderer = TerminalRenderer(cell_w=10, cell_h=23, font_size=15)
 
