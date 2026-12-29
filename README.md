@@ -20,7 +20,7 @@ It reads the JSON session snapshot piped to `stdin` by `agy` and renders a compa
 **Line 2 — Workspace, Modes, Quota & Activity**
 - **Workspace & Git branch**: directory basename + current branch read directly from `.git/HEAD` (no `git` subprocess)
 - **Active modes**: `PLAN`, `AUTO`, `ACCEPT`, `SANDBOX`, `VIM:<MODE>`
-- **Model quota**: lowest remaining quota bucket percentage and reset countdown
+- **Model quota**: lowest remaining quota bucket window (`weekly` or `5h`), percentage, and reset countdown
 - **Session activity**: running/total subagents, background tasks, artifacts, and queued inputs
 
 Segments are joined in priority order and automatically dropped when `terminal_width` is narrow so the bar never wraps unexpectedly.
