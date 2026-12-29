@@ -324,12 +324,12 @@ fn format_cost(cost: &CostInfo, use_color: bool) -> Option<String> {
 
 fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, use_color: bool) -> Option<String> {
     let best = quotas
-        .values()
-        .filter(|q| !q.disabled.unwrap_or(false))
-        .filter_map(|q| q.remaining_fraction.map(|f| (f, q)))
+        .iter()
+        .filter(|(_, q)| !q.disabled.unwrap_or(false))
+        .filter_map(|(k, q)| q.remaining_fraction.map(|f| (f, k.as_str(), q)))
         .min_by(|a, b| a.0.total_cmp(&b.0));
 
-    let (frac, bucket) = best?;
+    let (frac, key, bucket) = best?;
     let pct = (frac * 100.0).clamp(0.0, 100.0);
     let color = if pct < 20.0 {
         CORAL
@@ -337,6 +337,11 @@ fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, use_color: bool) -> Opti
         YELLOW
     } else {
         EMERALD
+    };
+
+    let label = match quota_window_label(key) {
+        Some(window) => format!("quota {window} {pct:.0}%"),
+        None => format!("quota {pct:.0}%"),
     };
 
     let reset = bucket
@@ -350,10 +355,56 @@ fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, use_color: bool) -> Opti
         })
         .unwrap_or_default();
 
-    Some(format!(
-        "{}{reset}",
-        paint(&format!("quota {pct:.0}%"), color, use_color)
-    ))
+    Some(format!("{}{reset}", paint(&label, color, use_color)))
+}
+
+fn quota_window_label(bucket_key: &str) -> Option<&'static str> {
+    let key = bucket_key.to_ascii_lowercase();
+    if key.contains("weekly") || key.contains("week") || contains_token(&key, "7d") {
+        Some("weekly")
+    } else if [
+        "5h",
+        "5hr",
+        "5hrs",
+        "5hour",
+        "5hours",
+        "5-hour",
+        "5-hours",
+        "5_hour",
+        "5_hours",
+        "five-hour",
+        "five-hours",
+        "five_hour",
+        "five_hours",
+        "fivehour",
+        "fivehours",
+    ]
+    .iter()
+    .any(|tok| contains_token(&key, tok))
+        || (key.ends_with("5h")
+            && !key[..key.len() - 2]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_digit()))
+    {
+        Some("5h")
+    } else {
+        None
+    }
+}
+
+fn contains_token(haystack: &str, needle: &str) -> bool {
+    haystack.match_indices(needle).any(|(idx, _)| {
+        let before_ok = haystack[..idx]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_ascii_alphanumeric());
+        let after_ok = haystack[idx + needle.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_ascii_alphanumeric());
+        before_ok && after_ok
+    })
 }
 
 fn render_bar(
@@ -494,11 +545,45 @@ mod tests {
 
         assert!(lines[1].contains("agy-toolbar"));
         assert!(lines[1].contains("PLAN"));
-        assert!(lines[1].contains("quota 94%"));
+        assert!(lines[1].contains("quota weekly 94%"));
         assert!(lines[1].contains("(6d11h)"));
         assert!(lines[1].contains("1/2 agents"));
         assert!(lines[1].contains("1 task"));
         assert!(lines[1].contains("2 artifacts"));
+    }
+
+    #[test]
+    fn formats_quota_window_for_weekly_and_five_hour_buckets() {
+        let mut quotas = BTreeMap::new();
+        quotas.insert(
+            "gemini-weekly".to_string(),
+            QuotaBucket {
+                remaining_fraction: Some(0.85),
+                reset_in_seconds: Some(560_580),
+                ..Default::default()
+            },
+        );
+        quotas.insert(
+            "gemini-5h".to_string(),
+            QuotaBucket {
+                remaining_fraction: Some(0.42),
+                reset_in_seconds: Some(11_520),
+                ..Default::default()
+            },
+        );
+
+        let five_hour = format_quota(&quotas, false).expect("quota segment");
+        assert_eq!(five_hour, "quota 5h 42% (3h12m)");
+
+        quotas.get_mut("gemini-5h").unwrap().remaining_fraction = Some(0.95);
+        let weekly = format_quota(&quotas, false).expect("quota segment");
+        assert_eq!(weekly, "quota weekly 85% (6d11h)");
+
+        assert_eq!(quota_window_label("3p-5h"), Some("5h"));
+        assert_eq!(quota_window_label("claude-5-hour"), Some("5h"));
+        assert_eq!(quota_window_label("gemini-weekly"), Some("weekly"));
+        assert_eq!(quota_window_label("gemini-15h"), None);
+        assert_eq!(quota_window_label("custom-pool"), None);
     }
 
     #[test]
