@@ -8,6 +8,20 @@ A fast, zero-lag Rust custom status bar for [Antigravity CLI (`agy`)](https://an
 
 It reads the JSON session snapshot piped to `stdin` by `agy` and renders a compact, width-aware, ANSI-colored 2-line status bar in a few milliseconds.
 
+## Visual Showcase
+
+| Default (`antigravity` / `minimal` / `blocks`) | Model-reactive (`chameleon`) |
+| :---: | :---: |
+| ![Default antigravity theme](samples/antigravity-default.gif) | ![Chameleon model-family accents](samples/chameleon-models.gif) |
+
+| Built-in Themes | Capsules + Smooth Bar + Nerd Icons |
+| :---: | :---: |
+| ![Themes showcase](samples/themes-showcase.gif) | ![Capsules style with smooth bar and Nerd Font icons](samples/capsules-smooth-nerd.gif) |
+
+| ASCII Minimal | Urgent Blink & Session-Delta Flashes |
+| :---: | :---: |
+| ![ASCII minimal style](samples/ascii-minimal.gif) | ![Urgent state blink and ephemeral delta flashes](samples/urgent-and-flashes.gif) |
+
 ## What It Shows
 
 **Line 1 — Model, Context & Cost**
@@ -24,6 +38,121 @@ It reads the JSON session snapshot piped to `stdin` by `agy` and renders a compa
 - **Session activity**: running/total subagents, background tasks, artifacts, and queued inputs
 
 Segments are joined in priority order and automatically dropped when `terminal_width` is narrow so the bar never wraps unexpectedly.
+
+## Customization & Themes
+
+### Built-in Themes
+
+| Theme | Description |
+| :--- | :--- |
+| `antigravity` | Default truecolor dark palette (emerald, sky, amber, coral, violet) |
+| `catppuccin-mocha` | Warm pastel dark theme |
+| `catppuccin-latte` | High-contrast light terminal theme |
+| `tokyo-night` | Deep indigo night palette |
+| `gruvbox` | Retro warm earthy palette |
+| `dracula` | Classic vibrant dark palette |
+| `nord` | Arctic blue-grey palette |
+| `cyberpunk` | High-energy neon mint, cyan, yellow, and magenta |
+| `mono` | Clean grayscale palette |
+| `ansi16` | Standard 16-color SGR palette (no 24-bit RGB escapes) |
+| `chameleon` | Model-reactive palette that shifts accents per active model family |
+
+`chameleon` model-family accents (matched against `model.id` and `model.display_name`, falling back to `antigravity`):
+- **Orchestrator** — dual-tone gold + cyan
+- **Neon** — electric cyan & neon magenta
+- **Carbon** — stealth graphite & warm amber-gold
+- **Helium** — crisp sky & solar mint
+- **Hydrogen** — ice blue & crisp white
+- **Argon** — plasma violet & indigo
+
+> `auto` (or an empty theme name) selects `antigravity` when `COLORTERM` is `truecolor`/`24bit` and `ansi16` otherwise.
+
+### Chrome Styles (`--style`)
+- `minimal` *(default)* — Clean inline text with subtle dividers
+- `capsules` — High-contrast pill badges for agent state and active modes
+- `ascii` — Pure ASCII separators and brackets for maximum terminal compatibility
+- `compact` — Single-line layout merging line 1 and line 2
+
+### Progress Bars (`--bar`)
+- `blocks` *(default)* — Solid block cells
+- `smooth` — Fine sub-cell Unicode progress fill
+- `parallelogram` — Slanted block cells
+- `dots` — Compact dot meter
+
+### Icon Sets (`--icons`)
+- `none` *(default)* — Text-only labels, no icon glyphs required
+- `unicode` — Standard Unicode symbols
+- `nerd` — Nerd Font glyphs (requires a Nerd Font in your terminal)
+
+### Animations, Spinners & Flashes
+- **Animation mode (`--anim`)**: `off` *(default)*, `subtle`, `full` (300 ms tick)
+- **Spinner style (`--spinner`)**: `braille` *(default)*, `orbit`, `pulse`, `wave`, `ascii`
+- **Urgent blink (`urgent_blink`)**: Enabled by default (`true`); applies SGR blink to urgent attention states
+- **Ephemeral session-delta flashes**: Short 2.5 s indicators triggered by session changes between renders:
+  - **Compaction** — shown when total input tokens drop by at least `10,000`
+  - **Turn timer** — displays elapsed turn duration on completion
+  - **Cost pop** — highlights USD jumps of `≥ $0.01`
+  - **Subagent completion** — flags newly completed subagents
+
+## CLI Workflows
+
+```bash
+# Visual gallery of all themes, styles, and bars
+agy-toolbar --preview
+
+# List built-in theme names
+agy-toolbar --list-themes
+
+# Switch settings atomically while preserving unrelated keys
+agy-toolbar --set theme=nord anim=subtle
+
+# Override nested hex colors or booleans via --set
+agy-toolbar --set urgent_blink=false colors.state_ready=#34d399
+
+# Inspect the resolved effective config as JSON
+agy-toolbar --print-config
+
+# Usage and version
+agy-toolbar --help
+agy-toolbar --version
+```
+
+### Configuration Precedence & Environment
+
+Settings resolve in order from highest to lowest priority:
+
+```text
+CLI flags > environment variables > config.json > built-in defaults
+```
+
+- **CLI flags**: `--theme`, `--style`, `--bar`, `--icons`, `--anim`, `--spinner`, `--config <path>` (both `--flag val` and `--flag=val` forms are supported; unknown flags are ignored so `statusLine` never crashes)
+- **Environment variables**: `AGY_TOOLBAR_THEME`, `AGY_TOOLBAR_STYLE`, `AGY_TOOLBAR_BAR`, `AGY_TOOLBAR_ICONS`, `AGY_TOOLBAR_ANIM`, `AGY_TOOLBAR_SPINNER`, `NO_COLOR`
+- **`NO_COLOR` & `TERM=dumb`**: A non-empty `NO_COLOR` strips all ANSI escape sequences and disables animations; `TERM=dumb` disables animations cleanly.
+
+### Custom `config.json`
+
+Default path: `$XDG_CONFIG_HOME/agy-toolbar/config.json` (or `~/.config/agy-toolbar/config.json`).
+
+```json
+{
+  "theme": "tokyo-night",
+  "style": "capsules",
+  "bar": "smooth",
+  "icons": "nerd",
+  "anim": "subtle",
+  "spinner": "braille",
+  "urgent_blink": true,
+  "colors": {
+    "state_ready": "#34d399",
+    "workspace": "#38bdf8",
+    "pill_mode_bg": "#334155"
+  },
+  "line1": ["state", "model", "effort", "ctx", "cost", "cache"],
+  "line2": ["workspace", "branch", "git_op", "mode", "quota", "agents", "title"]
+}
+```
+
+Available segment keys for `line1` and `line2`: `state`, `mode`, `model`, `effort`, `plan_tier`, `workspace`, `branch`, `git_op`, `title`, `ctx`, `cache`, `agents`, `cost`, `quota`.
 
 ## Quick Install
 
@@ -49,6 +178,12 @@ cd agy-toolbar
 - `--install-dir <dir>` — Custom install directory (default: `~/.local/bin`)
 - `--stack` — Set `"stack_with_default": true` to keep the built-in status line above `agy-toolbar`
 - `--no-config` — Install the binary only without editing `settings.json`
+- `--theme <name>` — Initial theme in `config.json` (e.g. `antigravity`, `chameleon`)
+- `--style <name>` — Initial style in `config.json` (`minimal`, `capsules`, `ascii`, `compact`)
+- `--bar <name>` — Initial bar style in `config.json` (`blocks`, `smooth`, `parallelogram`, `dots`)
+- `--icons <name>` — Initial icon mode in `config.json` (`none`, `unicode`, `nerd`)
+- `--anim <mode>` — Initial animation mode in `config.json` (`off`, `subtle`, `full`)
+- `--reset-config` — Overwrite existing `config.json` and reset `statusLine.command` args
 
 ## Uninstall
 
