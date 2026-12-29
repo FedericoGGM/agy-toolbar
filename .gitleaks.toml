@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Ignore Rust build artifacts and ci-hub submodule"
+paths = [
+  '''(^|/)target/''',
+  '''(^|/)ci-hub/''',
+]
