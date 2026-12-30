@@ -27,7 +27,8 @@ const CHAMELEON_MODELS: &[(&str, &str)] = &[
 ];
 
 const CHROME_STYLES: &[&str] = &["minimal", "capsules", "ascii", "compact"];
-const BAR_STYLES: &[&str] = &["blocks", "smooth", "parallelogram", "dots"];
+const BAR_STYLES: &[&str] = &["line", "blocks", "smooth", "parallelogram", "dots"];
+const ICON_SETS: &[&str] = &["none", "unicode", "nerd"];
 
 /// Lists all built-in theme names, one per line.
 pub fn list_themes() -> String {
@@ -118,6 +119,20 @@ pub fn render_preview() -> String {
         };
         out.push_str(&format!("\n[bar: {bar}]\n"));
         out.push_str(&render_with_config(&high_ctx_payload, &cfg, tick, &flash));
+        out.push('\n');
+    }
+
+    // Section 5: Icon sets
+    out.push_str("\n=== Icon Sets ===\n");
+    for icons in ICON_SETS {
+        let cfg = ToolbarConfig {
+            style: "capsules".to_string(),
+            bar: "line".to_string(),
+            icons: (*icons).to_string(),
+            ..ToolbarConfig::default()
+        };
+        out.push_str(&format!("\n[icons: {icons}]\n"));
+        out.push_str(&render_with_config(&working_payload, &cfg, tick, &flash));
         out.push('\n');
     }
 
@@ -219,5 +234,15 @@ mod tests {
                 "missing bar style label: {bar}"
             );
         }
+        assert!(gallery.contains("[bar: line]"), "missing [bar: line] label");
+        for icons in ICON_SETS {
+            assert!(
+                gallery.contains(&format!("[icons: {icons}]")),
+                "missing icon set label: {icons}"
+            );
+        }
+        assert!(gallery.contains("[icons: none]"));
+        assert!(gallery.contains("[icons: unicode]"));
+        assert!(gallery.contains("[icons: nerd]"));
     }
 }

@@ -34,6 +34,7 @@ impl ChromeStyle {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BarStyle {
+    Line,
     Blocks,
     Smooth,
     Parallelogram,
@@ -43,10 +44,12 @@ enum BarStyle {
 impl BarStyle {
     fn from_str_lossy(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
+            "blocks" | "block" => Self::Blocks,
             "smooth" => Self::Smooth,
             "parallelogram" => Self::Parallelogram,
             "dots" => Self::Dots,
-            _ => Self::Blocks,
+            "line" | "thin" => Self::Line,
+            _ => Self::Line,
         }
     }
 }
@@ -94,6 +97,20 @@ impl<'a> RenderCtx<'a> {
         }
     }
 
+    fn paint_bold(&self, text: &str, color: Color) -> String {
+        if !self.use_color {
+            return text.to_string();
+        }
+        format!("\x1b[1m{}{text}{RESET}", color.fg())
+    }
+
+    fn paint_dim(&self, text: &str, color: Color) -> String {
+        if !self.use_color {
+            return text.to_string();
+        }
+        format!("\x1b[2m{}{text}{RESET}", color.fg())
+    }
+
     fn paint_pill(&self, text: &str, fg: Color, bg: Color) -> String {
         if !self.use_color {
             return format!("[{text}]");
@@ -102,17 +119,21 @@ impl<'a> RenderCtx<'a> {
             let cap_fg = bg.fg();
             let fg_code = fg.fg();
             let bg_code = bg.bg();
-            format!("{cap_fg}\u{e0b6}{RESET}{bg_code}{fg_code}{text}{RESET}{cap_fg}\u{e0b4}{RESET}")
+            format!(
+                "{cap_fg}\u{e0b6}{RESET}{bg_code}{fg_code}\x1b[1m{text}{RESET}{cap_fg}\u{e0b4}{RESET}"
+            )
         } else {
-            format!("{}{} {text} {RESET}", bg.bg(), fg.fg())
+            format!("{}{}\x1b[1m {text} {RESET}", bg.bg(), fg.fg())
         }
     }
 
     fn separator(&self) -> String {
         match self.style {
-            ChromeStyle::Capsules => " ".to_string(),
-            ChromeStyle::Ascii => self.paint(" // ", self.palette.divider),
-            ChromeStyle::Minimal | ChromeStyle::Compact => self.paint(" │ ", self.palette.divider),
+            ChromeStyle::Capsules => self.paint_dim(" · ", self.palette.divider),
+            ChromeStyle::Ascii => self.paint_dim(" // ", self.palette.divider),
+            ChromeStyle::Minimal | ChromeStyle::Compact => {
+                self.paint_dim(" │ ", self.palette.divider)
+            }
         }
     }
 
@@ -129,32 +150,90 @@ impl<'a> RenderCtx<'a> {
             IconSet::None => "",
             IconSet::Unicode => match key {
                 "model" => "◆ ",
-                "workspace" => "▪ ",
-                "branch" => "⎇ ",
-                "ctx" => "◎ ",
-                "cache" => "⚡ ",
-                "quota" => "◔ ",
+                "workspace" => "",
+                "branch" => "› ",
+                "ctx" => "◧ ",
+                "cache" => "↯ ",
+                "quota" => "◕ ",
                 "git_op" => "↻ ",
-                "effort" => "◈ ",
+                "effort" => "≡ ",
                 "title" => "» ",
                 "plan" => "★ ",
-                "agents" => "⋮ ",
+                "agents" => "◈ ",
+                "tasks" => "▪ ",
+                "artifacts" => "▫ ",
+                "queued" => "» ",
                 _ => "",
             },
             IconSet::Nerd => match key {
                 "model" => "\u{f06a9} ",
                 "workspace" => "\u{f07b} ",
                 "branch" => "\u{e725} ",
-                "ctx" => "\u{f01a} ",
+                "ctx" => "\u{f2db} ",
                 "cache" => "\u{f0e7} ",
-                "quota" => "\u{f017} ",
+                "quota" => "\u{f200} ",
                 "git_op" => "\u{e728} ",
-                "effort" => "\u{f06d} ",
-                "title" => "\u{f02d} ",
+                "effort" => "\u{f0e4} ",
+                "title" => "\u{f075} ",
                 "plan" => "\u{f005} ",
                 "agents" => "\u{f0c0} ",
+                "tasks" => "\u{f0ae} ",
+                "artifacts" => "\u{f15c} ",
+                "queued" => "\u{f01c} ",
                 _ => "",
             },
+        }
+    }
+
+    fn state_icon(&self, raw_state: &str, ask_pending: bool) -> &'static str {
+        match self.icons {
+            IconSet::None => "",
+            IconSet::Unicode => {
+                if ask_pending {
+                    "▲ "
+                } else {
+                    match raw_state {
+                        "idle" => "● ",
+                        "working" => "◐ ",
+                        "tool_use" => "◆ ",
+                        "reviewing" => "◈ ",
+                        "authenticating" => "▪ ",
+                        "initializing" => "○ ",
+                        "error" => "✕ ",
+                        _ => "",
+                    }
+                }
+            }
+            IconSet::Nerd => {
+                if ask_pending {
+                    "\u{f059} "
+                } else {
+                    match raw_state {
+                        "idle" => "\u{f00c} ",
+                        "working" => "\u{f110} ",
+                        "tool_use" => "\u{f0ad} ",
+                        "reviewing" => "\u{f06e} ",
+                        "authenticating" => "\u{f023} ",
+                        "initializing" => "\u{f192} ",
+                        "error" => "\u{f00d} ",
+                        _ => "",
+                    }
+                }
+            }
+        }
+    }
+
+    fn mode_icon(&self, mode_key: &str) -> &'static str {
+        match self.icons {
+            IconSet::Nerd => match mode_key {
+                "plan" => "\u{f14e} ",
+                "auto" => "\u{f135} ",
+                "accept-edits" => "\u{f040} ",
+                "sandbox" => "\u{f132} ",
+                "vim" => "\u{e62b} ",
+                _ => "",
+            },
+            IconSet::None | IconSet::Unicode => "",
         }
     }
 }
@@ -369,16 +448,27 @@ fn format_workspace_with_git(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<S
         .filter(|n| !n.is_empty())
         .unwrap_or(dir);
 
-    let dir_painted = ctx.paint(
+    let dir_painted = ctx.paint_bold(
         &format!("{}{name}", ctx.icon("workspace")),
         ctx.palette.workspace,
     );
     let branch = git::current_branch(path);
     let mut seg = match branch {
-        Some(b) => format!(
-            "{dir_painted} {}",
-            ctx.paint(&format!("({}{b})", ctx.icon("branch")), ctx.palette.branch)
-        ),
+        Some(b) => match ctx.icons {
+            IconSet::None => format!(
+                "{dir_painted} {}",
+                ctx.paint(&format!("({b})"), ctx.palette.branch)
+            ),
+            IconSet::Unicode => format!(
+                "{dir_painted} {}{}",
+                ctx.paint_dim("› ", ctx.palette.divider),
+                ctx.paint(&b, ctx.palette.branch)
+            ),
+            IconSet::Nerd => format!(
+                "{dir_painted}  {}",
+                ctx.paint(&format!("{}{b}", ctx.icon("branch")), ctx.palette.branch)
+            ),
+        },
         None => dir_painted,
     };
 
@@ -406,7 +496,7 @@ fn format_workspace_only(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<Strin
         .and_then(|n| n.to_str())
         .filter(|n| !n.is_empty())
         .unwrap_or(dir);
-    Some(ctx.paint(
+    Some(ctx.paint_bold(
         &format!("{}{name}", ctx.icon("workspace")),
         ctx.palette.workspace,
     ))
@@ -482,23 +572,22 @@ fn format_title(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
 fn format_modes(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
     let mut pills = Vec::new();
     if let Some(mode) = p.cycle_mode.as_deref() {
-        let (label, color) = match mode {
+        let (base_label, color) = match mode {
             "plan" => ("PLAN".to_string(), ctx.palette.state_auth),
             "auto" => ("AUTO".to_string(), ctx.palette.warn),
             "accept-edits" => ("ACCEPT".to_string(), ctx.palette.state_review),
             other => (other.to_uppercase(), ctx.palette.muted),
         };
+        let label = format!("{}{base_label}", ctx.mode_icon(mode));
         pills.push(render_mode_pill(&label, color, ctx));
     }
     if p.sandbox.as_ref().and_then(|s| s.enabled).unwrap_or(false) {
-        pills.push(render_mode_pill("SANDBOX", ctx.palette.healthy, ctx));
+        let label = format!("{}SANDBOX", ctx.mode_icon("sandbox"));
+        pills.push(render_mode_pill(&label, ctx.palette.healthy, ctx));
     }
     if let Some(vim_mode) = p.vim.as_ref().and_then(|v| v.mode.as_deref()) {
-        pills.push(render_mode_pill(
-            &format!("VIM:{vim_mode}"),
-            ctx.palette.state_work,
-            ctx,
-        ));
+        let label = format!("{}VIM:{vim_mode}", ctx.mode_icon("vim"));
+        pills.push(render_mode_pill(&label, ctx.palette.state_work, ctx));
     }
     if pills.is_empty() {
         None
@@ -525,10 +614,15 @@ fn format_activity(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
                 .iter()
                 .filter(|s| s.status.as_deref() == Some("running"))
                 .count();
-            let mut text = if running > 0 {
-                format!("{}{running}/{} agents", ctx.icon("agents"), subagents.len())
+            let count = if running > 0 {
+                format!("{running}/{}", subagents.len())
             } else {
-                format!("{}{} agents", ctx.icon("agents"), subagents.len())
+                subagents.len().to_string()
+            };
+            let mut text = match ctx.icons {
+                IconSet::Nerd => format!("{}{count}", ctx.icon("agents")),
+                IconSet::Unicode => format!("{}{count} agents", ctx.icon("agents")),
+                IconSet::None => format!("{count} agents"),
             };
             if running > 0 && ctx.anim_mode != AnimMode::Off {
                 text.push(' ');
@@ -544,7 +638,12 @@ fn format_activity(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
     }
     if let Some(tasks) = p.task_count.filter(|&n| n > 0) {
         let label = if tasks == 1 { "task" } else { "tasks" };
-        activity.push(ctx.paint(&format!("{tasks} {label}"), ctx.palette.text_secondary));
+        let text = match ctx.icons {
+            IconSet::Nerd => format!("{}{tasks}", ctx.icon("tasks")),
+            IconSet::Unicode => format!("{}{tasks} {label}", ctx.icon("tasks")),
+            IconSet::None => format!("{tasks} {label}"),
+        };
+        activity.push(ctx.paint(&text, ctx.palette.text_secondary));
     }
     if let Some(artifacts) = p.artifact_count.filter(|&n| n > 0) {
         let label = if artifacts == 1 {
@@ -552,15 +651,25 @@ fn format_activity(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
         } else {
             "artifacts"
         };
-        activity.push(ctx.paint(&format!("{artifacts} {label}"), ctx.palette.text_secondary));
+        let text = match ctx.icons {
+            IconSet::Nerd => format!("{}{artifacts}", ctx.icon("artifacts")),
+            IconSet::Unicode => format!("{}{artifacts} {label}", ctx.icon("artifacts")),
+            IconSet::None => format!("{artifacts} {label}"),
+        };
+        activity.push(ctx.paint(&text, ctx.palette.text_secondary));
     }
     if let Some(queued) = p.pending_input_count.filter(|&n| n > 0) {
-        activity.push(ctx.paint(&format!("{queued} queued"), ctx.palette.warn));
+        let text = match ctx.icons {
+            IconSet::Nerd => format!("{}{queued}", ctx.icon("queued")),
+            IconSet::Unicode => format!("{}{queued} queued", ctx.icon("queued")),
+            IconSet::None => format!("{queued} queued"),
+        };
+        activity.push(ctx.paint(&text, ctx.palette.warn));
     }
     if activity.is_empty() {
         None
     } else {
-        let dot = ctx.paint(" · ", ctx.palette.dot);
+        let dot = ctx.paint_dim(" · ", ctx.palette.dot);
         Some(activity.join(&dot))
     }
 }
@@ -655,22 +764,24 @@ fn format_state(p: &StatusPayload, ctx: &RenderCtx<'_>) -> String {
     let display =
         if !ask_pending && ctx.anim_mode != AnimMode::Off && anim::is_active_state(raw_state) {
             format!("{} {label}", anim::spinner_frame(ctx.spinner, ctx.tick))
-        } else {
+        } else if !ask_pending && raw_state == "idle" && ctx.flash.turn_duration_ms.is_some() {
             label
+        } else {
+            format!("{}{label}", ctx.state_icon(raw_state, ask_pending))
         };
 
     let rendered = match ctx.style {
         ChromeStyle::Capsules => ctx.paint_pill(&display, pill_fg, pill_bg),
-        ChromeStyle::Ascii => ctx.paint(&format!("[{display}]"), fg),
+        ChromeStyle::Ascii => ctx.paint_bold(&format!("[{display}]"), fg),
         ChromeStyle::Minimal | ChromeStyle::Compact => {
             if !ask_pending && ctx.can_shimmer() && matches!(raw_state, "working" | "tool_use") {
                 if let (Some(base), Some(hi)) = (fg.rgb(), ctx.palette.text_primary.rgb()) {
                     anim::shimmer_text(&display, base, hi, ctx.tick)
                 } else {
-                    ctx.paint(&display, fg)
+                    ctx.paint_bold(&display, fg)
                 }
             } else {
-                ctx.paint(&display, fg)
+                ctx.paint_bold(&display, fg)
             }
         }
     };
@@ -696,7 +807,7 @@ fn format_context(c: &ContextWindow, exceeds_200k: bool, ctx: &RenderCtx<'_>) ->
 
     let bar = render_bar(clamped, 8, fill_color, empty_color, ctx);
     let warn = if exceeds_200k {
-        ctx.paint("!", ctx.palette.danger)
+        ctx.paint_bold("!", ctx.palette.danger)
     } else {
         String::new()
     };
@@ -705,14 +816,14 @@ fn format_context(c: &ContextWindow, exceeds_200k: bool, ctx: &RenderCtx<'_>) ->
     let token_detail = match (used_tokens > 0, c.context_window_size.filter(|&s| s > 0)) {
         (_, Some(size)) => format!(
             " {}",
-            ctx.paint(
+            ctx.paint_dim(
                 &format!("({}/{})", format_tokens(used_tokens), format_tokens(size)),
                 ctx.palette.muted
             )
         ),
         (true, None) => format!(
             " {}",
-            ctx.paint(
+            ctx.paint_dim(
                 &format!("({})", format_tokens(used_tokens)),
                 ctx.palette.muted
             )
@@ -734,11 +845,20 @@ fn format_context(c: &ContextWindow, exceeds_200k: bool, ctx: &RenderCtx<'_>) ->
         })
         .unwrap_or_default();
 
-    let label = ctx.paint(&format!("{}ctx", ctx.icon("ctx")), ctx.palette.muted);
-    let open = ctx.paint("[", fill_color);
-    let close_pct = ctx.paint(&format!("] {clamped:.1}%"), fill_color);
+    let prefix = if ctx.icons == IconSet::None {
+        format!("{} ", ctx.paint_dim("ctx", ctx.palette.muted))
+    } else {
+        ctx.paint(ctx.icon("ctx"), ctx.palette.muted)
+    };
 
-    let seg = format!("{label} {open}{bar}{close_pct}{warn}{token_detail}{compact_flash}");
+    let seg = if ctx.bar == BarStyle::Line && ctx.style != ChromeStyle::Ascii {
+        let pct_painted = ctx.paint(&format!("{clamped:.1}%"), fill_color);
+        format!("{prefix}{bar} {pct_painted}{warn}{token_detail}{compact_flash}")
+    } else {
+        let open = ctx.paint("[", fill_color);
+        let close_pct = ctx.paint(&format!("] {clamped:.1}%"), fill_color);
+        format!("{prefix}{open}{bar}{close_pct}{warn}{token_detail}{compact_flash}")
+    };
     let is_critical = clamped >= 90.0;
     Some(anim::wrap_urgent_blink(
         &seg,
@@ -759,10 +879,12 @@ fn format_cache_hit(c: &ContextWindow, ctx: &RenderCtx<'_>) -> Option<String> {
         return None;
     }
     let pct = (read as f64 / denom as f64) * 100.0;
-    Some(ctx.paint(
-        &format!("{}cache {pct:.0}%", ctx.icon("cache")),
-        ctx.palette.state_work,
-    ))
+    let text = if ctx.icons == IconSet::None {
+        format!("cache {pct:.0}%")
+    } else {
+        format!("{}{pct:.0}%", ctx.icon("cache"))
+    };
+    Some(ctx.paint(&text, ctx.palette.state_work))
 }
 
 fn format_cost(cost: &CostInfo, ctx: &RenderCtx<'_>) -> Option<String> {
@@ -805,10 +927,18 @@ fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, ctx: &RenderCtx<'_>) -> 
         ctx.palette.healthy
     };
 
-    let icon = ctx.icon("quota");
-    let label = match quota_window_label(key) {
-        Some(window) => format!("{icon}quota {window} {pct:.0}%"),
-        None => format!("{icon}quota {pct:.0}%"),
+    let label = if ctx.icons == IconSet::None {
+        match quota_window_label(key) {
+            Some(window) => format!("quota {window} {pct:.0}%"),
+            None => format!("quota {pct:.0}%"),
+        }
+    } else {
+        let icon = ctx.icon("quota");
+        match quota_window_label(key) {
+            Some("weekly") => format!("{icon}wk {pct:.0}%"),
+            Some(window) => format!("{icon}{window} {pct:.0}%"),
+            None => format!("{icon}{pct:.0}%"),
+        }
     };
 
     let reset = bucket
@@ -817,7 +947,7 @@ fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, ctx: &RenderCtx<'_>) -> 
         .map(|s| {
             format!(
                 " {}",
-                ctx.paint(&format!("({})", format_duration(s)), ctx.palette.muted)
+                ctx.paint_dim(&format!("({})", format_duration(s)), ctx.palette.muted)
             )
         })
         .unwrap_or_default();
@@ -894,16 +1024,23 @@ fn render_bar(
     let filled = filled.min(width);
     let empty = width - filled;
 
-    let (fill_glyph, empty_glyph) = match ctx.bar {
-        BarStyle::Parallelogram => ("▰", "▱"),
-        BarStyle::Dots => ("●", "○"),
+    let (fill_glyph, empty_glyph, track_color) = match ctx.bar {
+        BarStyle::Line => {
+            if ctx.style == ChromeStyle::Ascii {
+                ("=", "-", ctx.palette.divider)
+            } else {
+                ("━", "─", ctx.palette.divider)
+            }
+        }
+        BarStyle::Parallelogram => ("▰", "▱", empty_color),
+        BarStyle::Dots => ("●", "○", empty_color),
         BarStyle::Blocks | BarStyle::Smooth => {
             if ctx.style == ChromeStyle::Ascii {
-                ("#", "-")
+                ("#", "-", empty_color)
             } else if !ctx.use_color {
-                ("█", "░")
+                ("█", "░", empty_color)
             } else {
-                (BAR_SEGMENT, BAR_SEGMENT)
+                (BAR_SEGMENT, BAR_SEGMENT, empty_color)
             }
         }
     };
@@ -939,7 +1076,7 @@ fn render_bar(
         }
     }
     if empty > 0 {
-        out.push_str(&empty_color.fg());
+        out.push_str(&track_color.fg());
         out.push_str(&empty_glyph.repeat(empty));
         out.push_str(RESET);
     }
@@ -1515,14 +1652,43 @@ mod tests {
             ..Default::default()
         };
 
+        // Default `line` bar uses palette.divider (71, 85, 105) for 1px recessed `─` track and omits brackets.
         let colored = render_with_color(&payload, true);
-        assert!(colored.contains("\x1b[38;2;36;66;59m"));
+        assert!(colored.contains("\x1b[38;2;71;85;105m"));
+        assert!(colored.contains("────────"));
         assert!(colored.contains("0.0%"));
         assert!(colored.contains("(0/1.0M)"));
 
         let plain = render_with_color(&payload, false);
         assert!(!plain.contains('\x1b'));
-        assert!(plain.contains("[░░░░░░░░] 0.0% (0/1.0M)"));
+        assert!(plain.contains("──────── 0.0% (0/1.0M)"));
+
+        // `blocks` bar preserves `[░░░░░░░░]` / `bar_empty_healthy` (36, 66, 59) recessed slots.
+        let blocks_colored = render_with_config(
+            &payload,
+            &ToolbarConfig {
+                bar: "blocks".into(),
+                ..ToolbarConfig::default()
+            },
+            0,
+            &DeltaFlash::default(),
+        );
+        assert!(blocks_colored.contains("\x1b[38;2;36;66;59m"));
+        assert!(blocks_colored.contains("0.0%"));
+        assert!(blocks_colored.contains("(0/1.0M)"));
+
+        let blocks_plain = render_with_config(
+            &payload,
+            &ToolbarConfig {
+                bar: "blocks".into(),
+                no_color: true,
+                ..ToolbarConfig::default()
+            },
+            0,
+            &DeltaFlash::default(),
+        );
+        assert!(!blocks_plain.contains('\x1b'));
+        assert!(blocks_plain.contains("[░░░░░░░░] 0.0% (0/1.0M)"));
     }
 
     #[test]
@@ -1558,7 +1724,7 @@ mod tests {
         payload.terminal_width = Some(55);
 
         for style in ["minimal", "capsules", "ascii", "compact"] {
-            for bar in ["blocks", "smooth", "parallelogram", "dots"] {
+            for bar in ["line", "blocks", "smooth", "parallelogram", "dots"] {
                 for icons in ["none", "unicode", "nerd"] {
                     let cfg = ToolbarConfig {
                         style: style.into(),
@@ -1574,15 +1740,102 @@ mod tests {
                             visible_width(line)
                         );
                     }
-                    if icons == "none" {
+                    if icons != "nerd" {
                         assert!(
                             !has_pua(&out),
-                            "combo ({style}, {bar}, none) emitted PUA char"
+                            "combo ({style}, {bar}, {icons}) emitted PUA char"
+                        );
+                        assert!(
+                            !out.contains('\u{26a1}') && !out.contains('\u{2387}'),
+                            "combo ({style}, {bar}, {icons}) emitted banned glyph: {out:?}"
                         );
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn icon_modes_drop_boilerplate_words_and_apply_typographic_hierarchy() {
+        let tmp_root =
+            env::temp_dir().join(format!("agy-toolbar-render-icons-{}", std::process::id()));
+        let repo_dir = tmp_root.join("agy-toolbar");
+        std::fs::create_dir_all(repo_dir.join(".git")).unwrap();
+        std::fs::write(
+            repo_dir.join(".git/HEAD"),
+            "ref: refs/heads/feat/ui-polish\n",
+        )
+        .unwrap();
+
+        let mut payload = sample_payload();
+        payload.workspace = Some(WorkspaceInfo {
+            current_dir: Some(repo_dir.to_string_lossy().into_owned()),
+            project_dir: Some(repo_dir.to_string_lossy().into_owned()),
+        });
+        payload.exceeds_200k_tokens = Some(true);
+        payload.pending_input_count = Some(1);
+        payload.terminal_width = Some(140);
+
+        let unicode_colored = render_with_config(
+            &payload,
+            &ToolbarConfig {
+                icons: "unicode".into(),
+                ..ToolbarConfig::default()
+            },
+            0,
+            &DeltaFlash::default(),
+        );
+        assert!(unicode_colored.contains("\x1b[1m"), "missing SGR bold");
+        assert!(unicode_colored.contains("\x1b[2m"), "missing SGR dim");
+
+        let unicode_plain = strip_ansi(&unicode_colored);
+        assert!(unicode_plain.contains("● READY"));
+        assert!(unicode_plain.contains("◧ ━─────── 14.2%! (149k/1.0M)"));
+        assert!(unicode_plain.contains("↯ 25%"));
+        assert!(unicode_plain.contains("◕ wk 94% (6d11h)"));
+        assert!(unicode_plain.contains("agy-toolbar › feat/ui-polish"));
+        assert!(unicode_plain.contains("◈ 1/2 agents · ▪ 1 task · ▫ 2 artifacts · » 1 queued"));
+        assert!(!unicode_plain.contains("ctx"));
+        assert!(!unicode_plain.contains("cache"));
+        assert!(!unicode_plain.contains("quota"));
+        assert!(!unicode_plain.contains("(feat/ui-polish)"));
+
+        let nerd_colored = render_with_config(
+            &payload,
+            &ToolbarConfig {
+                icons: "nerd".into(),
+                style: "capsules".into(),
+                ..ToolbarConfig::default()
+            },
+            0,
+            &DeltaFlash::default(),
+        );
+        assert!(
+            nerd_colored.contains("\x1b[1m"),
+            "missing SGR bold in nerd capsules"
+        );
+        assert!(
+            nerd_colored.contains("\x1b[2m"),
+            "missing SGR dim in nerd capsules"
+        );
+
+        let nerd_plain = strip_ansi(&nerd_colored);
+        assert!(nerd_plain.contains("\u{f00c} READY"));
+        assert!(nerd_plain.contains("\u{f2db} ━─────── 14.2%! (149k/1.0M)"));
+        assert!(nerd_plain.contains("\u{f0e7} 25%"));
+        assert!(nerd_plain.contains("\u{f200} wk 94% (6d11h)"));
+        assert!(nerd_plain.contains("\u{f07b} agy-toolbar  \u{e725} feat/ui-polish"));
+        assert!(nerd_plain.contains("\u{f14e} PLAN"));
+        assert!(nerd_plain.contains("\u{f0c0} 1/2 · \u{f0ae} 1 · \u{f15c} 2 · \u{f01c} 1"));
+        assert!(!nerd_plain.contains("ctx"));
+        assert!(!nerd_plain.contains("cache"));
+        assert!(!nerd_plain.contains("quota"));
+        assert!(!nerd_plain.contains("agents"));
+        assert!(!nerd_plain.contains("task"));
+        assert!(!nerd_plain.contains("artifacts"));
+        assert!(!nerd_plain.contains("queued"));
+
+        let _ = std::fs::remove_dir_all(&tmp_root);
     }
 
     #[test]
@@ -1819,7 +2072,8 @@ mod tests {
 
     #[test]
     fn delta_flash_badges_render_correctly() {
-        let payload = sample_payload();
+        let mut payload = sample_payload();
+        payload.terminal_width = Some(140);
         let flash = DeltaFlash {
             compact_delta: Some(-42_000),
             turn_duration_ms: Some(3_400),
