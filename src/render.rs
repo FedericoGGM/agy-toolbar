@@ -277,6 +277,17 @@ fn render_with_config_and_term(
     flash: &DeltaFlash,
     term: Option<&str>,
 ) -> String {
+    render_with_config_and_caps(payload, cfg, tick, flash, term, theme::supports_truecolor())
+}
+
+fn render_with_config_and_caps(
+    payload: &StatusPayload,
+    cfg: &ToolbarConfig,
+    tick: u64,
+    flash: &DeltaFlash,
+    term: Option<&str>,
+    truecolor: bool,
+) -> String {
     let max_width = payload
         .terminal_width
         .filter(|&w| w > 0)
@@ -293,13 +304,7 @@ fn render_with_config_and_term(
         .and_then(|m| m.display_name.as_deref())
         .unwrap_or("");
 
-    let palette = theme::resolve(
-        &cfg.theme,
-        model_id,
-        model_display,
-        &cfg.colors,
-        theme::supports_truecolor(),
-    );
+    let palette = theme::resolve(&cfg.theme, model_id, model_display, &cfg.colors, truecolor);
 
     let anim_mode = anim::effective_mode(AnimMode::from_str_lossy(&cfg.anim), cfg.no_color, term);
 
@@ -1652,19 +1657,39 @@ mod tests {
             ..Default::default()
         };
 
-        // Default `line` bar uses palette.divider (71, 85, 105) for 1px recessed `─` track and omits brackets.
-        let colored = render_with_color(&payload, true);
+        // Default `line` bar uses palette.divider (71, 85, 105 in antigravity) for 1px recessed `─` track and omits brackets.
+        let colored = render_with_config_and_caps(
+            &payload,
+            &ToolbarConfig::default(),
+            0,
+            &DeltaFlash::default(),
+            Some("xterm-256color"),
+            true,
+        );
         assert!(colored.contains("\x1b[38;2;71;85;105m"));
         assert!(colored.contains("────────"));
         assert!(colored.contains("0.0%"));
         assert!(colored.contains("(0/1.0M)"));
+
+        // Without truecolor capability, default `auto` theme falls back to `ansi16` (no 24-bit RGB sequences).
+        let fallback_16 = render_with_config_and_caps(
+            &payload,
+            &ToolbarConfig::default(),
+            0,
+            &DeltaFlash::default(),
+            Some("xterm"),
+            false,
+        );
+        assert!(!fallback_16.contains("38;2;"));
+        assert!(!fallback_16.contains("48;2;"));
+        assert!(fallback_16.contains("────────"));
 
         let plain = render_with_color(&payload, false);
         assert!(!plain.contains('\x1b'));
         assert!(plain.contains("──────── 0.0% (0/1.0M)"));
 
         // `blocks` bar preserves `[░░░░░░░░]` / `bar_empty_healthy` (36, 66, 59) recessed slots.
-        let blocks_colored = render_with_config(
+        let blocks_colored = render_with_config_and_caps(
             &payload,
             &ToolbarConfig {
                 bar: "blocks".into(),
@@ -1672,6 +1697,8 @@ mod tests {
             },
             0,
             &DeltaFlash::default(),
+            Some("xterm-256color"),
+            true,
         );
         assert!(blocks_colored.contains("\x1b[38;2;36;66;59m"));
         assert!(blocks_colored.contains("0.0%"));

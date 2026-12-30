@@ -3,6 +3,9 @@ use crate::payload::StatusPayload;
 use crate::render::render_with_config;
 use crate::state::DeltaFlash;
 use crate::theme::THEME_NAMES;
+use std::io::{self, Write};
+use std::thread;
+use std::time::Duration;
 
 const BUILTIN_THEMES: &[&str] = &[
     "antigravity",
@@ -35,8 +38,25 @@ pub fn list_themes() -> String {
     THEME_NAMES.join("\n")
 }
 
-/// Renders a labeled visual gallery of themes, chameleon model families, chrome styles, and bar styles.
+/// Returns a representative 2-line status payload for CLI previews (`--set`, `--preset`, `--doctor`, TTY sample).
+pub fn sample_showcase_payload() -> StatusPayload {
+    mock_payload(
+        "working",
+        "gemini-neon",
+        "Gemini Neon (Medium)",
+        38.4,
+        false,
+    )
+}
+
+/// Renders the full visual gallery using default settings.
+#[allow(dead_code)]
 pub fn render_preview() -> String {
+    render_preview_with(&ToolbarConfig::default(), false)
+}
+
+/// Renders an effective-config showcase and (unless `filtered` by CLI flags) the full gallery of themes, styles, bars, and icons.
+pub fn render_preview_with(cfg: &ToolbarConfig, filtered: bool) -> String {
     let mut out = String::new();
     let flash = DeltaFlash::default();
     let tick = 1u64;
@@ -64,8 +84,27 @@ pub fn render_preview() -> String {
         false,
     );
 
+    // Section 0: Effective / requested configuration across states
+    out.push_str(&format!(
+        "=== Effective Config (theme={}, style={}, bar={}, icons={}, anim={}) ===\n",
+        cfg.theme, cfg.style, cfg.bar, cfg.icons, cfg.anim
+    ));
+    for (label, payload) in [
+        ("ready", &idle_payload),
+        ("working", &working_payload),
+        ("urgent / ask", &ask_payload),
+    ] {
+        out.push_str(&format!("\n[{label}]\n"));
+        out.push_str(&render_with_config(payload, cfg, tick, &flash));
+        out.push('\n');
+    }
+
+    if filtered {
+        return out;
+    }
+
     // Section 1: Built-in themes
-    out.push_str("=== Themes ===\n");
+    out.push_str("\n=== Themes ===\n");
     for theme in BUILTIN_THEMES {
         let cfg = ToolbarConfig {
             theme: (*theme).to_string(),
@@ -137,6 +176,92 @@ pub fn render_preview() -> String {
     }
 
     out
+}
+
+/// Runs an animated in-place demo of `cfg` across working, tool-use, urgent ask, and turn-complete states.
+/// In non-TTY stdout (pipes/CI), writes a single frame and returns immediately without sleeping.
+pub fn run_live_preview(cfg: &ToolbarConfig, is_tty: bool) -> io::Result<()> {
+    let mut live_cfg = cfg.clone();
+    if live_cfg.anim == "off" {
+        live_cfg.anim = "subtle".to_string();
+    }
+
+    let mut stdout = io::stdout();
+    if !is_tty {
+        let frame = render_with_config(
+            &sample_showcase_payload(),
+            &live_cfg,
+            1,
+            &DeltaFlash::default(),
+        );
+        writeln!(stdout, "{frame}")?;
+        return stdout.flush();
+    }
+
+    let total_ticks = 20u64;
+    let done_flash = DeltaFlash {
+        compact_delta: None,
+        turn_duration_ms: Some(3_200),
+        cost_delta: Some(0.04),
+        subagent_completed: true,
+    };
+    let mut prev_lines = 0usize;
+
+    for tick in 0..total_ticks {
+        let (payload, flash) = if tick < 8 {
+            (
+                mock_payload(
+                    "working",
+                    "gemini-neon",
+                    "Gemini Neon (Medium)",
+                    42.0 + (tick as f64 * 1.8),
+                    false,
+                ),
+                DeltaFlash::default(),
+            )
+        } else if tick < 13 {
+            (
+                mock_payload(
+                    "tool_use",
+                    "gemini-neon",
+                    "Gemini Neon (Medium)",
+                    57.0 + ((tick - 8) as f64 * 1.5),
+                    false,
+                ),
+                DeltaFlash::default(),
+            )
+        } else if tick < 16 {
+            (
+                mock_payload(
+                    "tool_use",
+                    "gemini-neon",
+                    "Gemini Neon (Medium)",
+                    65.0,
+                    true,
+                ),
+                DeltaFlash::default(),
+            )
+        } else {
+            (
+                mock_payload("idle", "gemini-neon", "Gemini Neon (Medium)", 66.4, false),
+                done_flash.clone(),
+            )
+        };
+
+        let frame = render_with_config(&payload, &live_cfg, tick, &flash);
+        if prev_lines > 0 {
+            write!(stdout, "\x1b[{prev_lines}A\r\x1b[J")?;
+        }
+        writeln!(stdout, "{frame}")?;
+        stdout.flush()?;
+        prev_lines = frame.lines().count().max(1);
+
+        if tick + 1 < total_ticks {
+            thread::sleep(Duration::from_millis(180));
+        }
+    }
+
+    Ok(())
 }
 
 fn mock_payload(
@@ -244,5 +369,25 @@ mod tests {
         assert!(gallery.contains("[icons: none]"));
         assert!(gallery.contains("[icons: unicode]"));
         assert!(gallery.contains("[icons: nerd]"));
+    }
+
+    #[test]
+    fn filtered_preview_shows_only_requested_effective_config() {
+        let cfg = ToolbarConfig {
+            theme: "nord".to_string(),
+            style: "capsules".to_string(),
+            bar: "smooth".to_string(),
+            icons: "nerd".to_string(),
+            ..ToolbarConfig::default()
+        };
+        let focused = render_preview_with(&cfg, true);
+        assert!(focused.contains(
+            "=== Effective Config (theme=nord, style=capsules, bar=smooth, icons=nerd, anim=off) ==="
+        ));
+        assert!(focused.contains("[ready]"));
+        assert!(focused.contains("[working]"));
+        assert!(focused.contains("[urgent / ask]"));
+        assert!(!focused.contains("=== Themes ==="));
+        assert!(!focused.contains("=== Bar Styles ==="));
     }
 }
