@@ -15,6 +15,7 @@ FORCE_CONFIG=false
 RESET_CONFIG=false
 CFG_THEME=""
 CFG_STYLE=""
+CFG_LAYOUT=""
 CFG_BAR=""
 CFG_ICONS=""
 CFG_ANIM=""
@@ -38,6 +39,7 @@ Install options:
   --no-config           Install binary only; do not edit settings.json
   --theme <name>        Initial theme in config.json (e.g. antigravity, chameleon)
   --style <name>        Initial style in config.json (minimal, capsules, ascii, compact)
+  --layout <name>       Initial layout in config.json (left, split)
   --bar <name>          Initial bar style in config.json (line, blocks, smooth, parallelogram, dots)
   --icons <name>        Initial icon mode in config.json (none, unicode, nerd)
   --anim <mode>         Initial animation mode in config.json (off, subtle, full)
@@ -93,6 +95,12 @@ while [[ $# -gt 0 ]]; do
     --style)
       [[ $# -ge 2 ]] || { echo "Error: --style requires a value" >&2; exit 1; }
       CFG_STYLE="$2"
+      HAS_CFG_FLAGS=true
+      shift 2
+      ;;
+    --layout)
+      [[ $# -ge 2 ]] || { echo "Error: --layout requires a value" >&2; exit 1; }
+      CFG_LAYOUT="$2"
       HAS_CFG_FLAGS=true
       shift 2
       ;;
@@ -228,23 +236,26 @@ write_initial_config() {
     jq -n \
       --arg theme "$CFG_THEME" \
       --arg style "$CFG_STYLE" \
+      --arg layout "$CFG_LAYOUT" \
       --arg bar "$CFG_BAR" \
       --arg icons "$CFG_ICONS" \
       --arg anim "$CFG_ANIM" \
       '{}
        | if $theme != "" then .theme = $theme else . end
        | if $style != "" then .style = $style else . end
+       | if $layout != "" then .layout = $layout else . end
        | if $bar != "" then .bar = $bar else . end
        | if $icons != "" then .icons = $icons else . end
        | if $anim != "" then .anim = $anim else . end' > "$tmp_cfg"
   elif command -v python3 >/dev/null 2>&1; then
-    python3 - "$tmp_cfg" "$CFG_THEME" "$CFG_STYLE" "$CFG_BAR" "$CFG_ICONS" "$CFG_ANIM" <<'PY'
+    python3 - "$tmp_cfg" "$CFG_THEME" "$CFG_STYLE" "$CFG_LAYOUT" "$CFG_BAR" "$CFG_ICONS" "$CFG_ANIM" <<'PY'
 import json, sys
-out_path, theme, style, bar, icons, anim = sys.argv[1:7]
+out_path, theme, style, layout, bar, icons, anim = sys.argv[1:8]
 cfg = {}
 for k, v in (
     ("theme", theme),
     ("style", style),
+    ("layout", layout),
     ("bar", bar),
     ("icons", icons),
     ("anim", anim),
@@ -262,6 +273,7 @@ PY
     for pair in \
       "theme:$CFG_THEME" \
       "style:$CFG_STYLE" \
+      "layout:$CFG_LAYOUT" \
       "bar:$CFG_BAR" \
       "icons:$CFG_ICONS" \
       "anim:$CFG_ANIM"; do

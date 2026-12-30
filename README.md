@@ -32,12 +32,12 @@ It reads the JSON session snapshot piped to `stdin` by `agy` and renders a compa
 - **Prompt cache hit rate**: percentage of cached input tokens on the current turn
 
 **Line 2 — Workspace, Modes, Quota & Activity**
-- **Workspace & Git branch**: directory basename + current branch read directly from `.git/HEAD` (no `git` subprocess)
+- **Workspace & Git branch**: directory basename + current branch read directly from `.git/HEAD` (no `git` subprocess), plus a subtle linked-worktree indicator (`[wt]`, `⇄ wt`, or ` wt`) when inside a `git worktree`
 - **Active modes**: `PLAN`, `AUTO`, `ACCEPT`, `SANDBOX`, `VIM:<MODE>`
 - **Model quota**: lowest remaining quota bucket window (`weekly` or `5h`), percentage, and reset countdown
 - **Session activity**: running/total subagents, background tasks, artifacts, and queued inputs
 
-Segments are joined in priority order and automatically dropped when `terminal_width` is narrow so the bar never wraps unexpectedly.
+When `terminal_width` tightens (e.g. split panes), secondary details (`(149k/1.0M)`, `(+$0.09 sub)`, `(6d11h)`, long branch names, and activity words) progressively compact before trailing segments are dropped in priority order so the bar never wraps unexpectedly.
 
 ## Customization & Themes
 
@@ -45,7 +45,8 @@ Segments are joined in priority order and automatically dropped when `terminal_w
 
 | Theme | Description |
 | :--- | :--- |
-| `antigravity` | Default truecolor dark palette (emerald, sky, amber, coral, violet) |
+| `auto` *(default)* | Selects `antigravity` when `COLORTERM` is `truecolor`/`24bit` (or `TERM=*-direct`) and `ansi16` otherwise |
+| `antigravity` | Signature truecolor dark palette (emerald, sky, amber, coral, violet) |
 | `catppuccin-mocha` | Warm pastel dark theme |
 | `catppuccin-latte` | High-contrast light terminal theme |
 | `tokyo-night` | Deep indigo night palette |
@@ -72,6 +73,10 @@ Segments are joined in priority order and automatically dropped when `terminal_w
 - `capsules` — High-contrast pill badges for agent state and active modes
 - `ascii` — Pure ASCII separators and brackets for maximum terminal compatibility
 - `compact` — Single-line layout merging line 1 and line 2
+
+### Segment Alignment (`--layout`)
+- `left` *(default)* — Joins all segments inline from the left
+- `split` — Anchors primary context on the left (`state` + `model` + `ctx` on line 1; `workspace` + `mode` on line 2) and right-aligns secondary telemetry (`cost` + `cache` on line 1; `quota` + `agents` on line 2) to `terminal_width`, progressively compacting and collapsing inline on narrow terminals
 
 ### Progress Bars (`--bar`)
 - `line` *(default)* — Clean midline horizontal track (`━`/`─`), no outer brackets
@@ -104,19 +109,31 @@ Segments are joined in priority order and automatically dropped when `terminal_w
 ## CLI Workflows
 
 ```bash
-# Visual gallery of all themes, styles, and bars
+# Apply a curated preset with instant 2-line preview (default, nerd, compact, ascii)
+agy-toolbar --preset nerd
+
+# Visual gallery of all themes, styles, bars, and icon sets
 agy-toolbar --preview
 
-# List built-in theme names
-agy-toolbar --list-themes
+# Preview specific flag overrides or presets without modifying config.json
+agy-toolbar --preview --theme nord --icons nerd --layout split
+agy-toolbar --preview --preset compact
 
-# Switch settings atomically while preserving unrelated keys
-agy-toolbar --set theme=nord anim=subtle
+# Animate spinners, context progression, urgent blink, and flashes in-place
+agy-toolbar --preview --live
 
-# Override nested hex colors or booleans via --set
+# Diagnose terminal truecolor, font glyph cell alignment, config.json, and agy hook
+agy-toolbar --doctor
+
+# Validate & switch settings atomically with instant 2-line preview
+agy-toolbar --set theme=nord layout=split anim=subtle
+
+# Override or clear ('none') nested semantic hex colors or booleans via --set
 agy-toolbar --set urgent_blink=false colors.state_ready=#34d399
+agy-toolbar --set colors.state_ready=none
 
-# Inspect the resolved effective config as JSON
+# List built-in theme names or inspect resolved config as JSON
+agy-toolbar --list-themes
 agy-toolbar --print-config
 
 # Usage and version
@@ -132,8 +149,8 @@ Settings resolve in order from highest to lowest priority:
 CLI flags > environment variables > config.json > built-in defaults
 ```
 
-- **CLI flags**: `--theme`, `--style`, `--bar`, `--icons`, `--anim`, `--spinner`, `--config <path>` (both `--flag val` and `--flag=val` forms are supported; unknown flags are ignored so `statusLine` never crashes)
-- **Environment variables**: `AGY_TOOLBAR_THEME`, `AGY_TOOLBAR_STYLE`, `AGY_TOOLBAR_BAR`, `AGY_TOOLBAR_ICONS`, `AGY_TOOLBAR_ANIM`, `AGY_TOOLBAR_SPINNER`, `NO_COLOR`
+- **CLI flags**: `--theme`, `--style`, `--layout`, `--bar`, `--icons`, `--anim`, `--spinner`, `--config <path>` (both `--flag val` and `--flag=val` forms are supported; unknown flags are ignored so `statusLine` never crashes)
+- **Environment variables**: `AGY_TOOLBAR_THEME`, `AGY_TOOLBAR_STYLE`, `AGY_TOOLBAR_LAYOUT`, `AGY_TOOLBAR_BAR`, `AGY_TOOLBAR_ICONS`, `AGY_TOOLBAR_ANIM`, `AGY_TOOLBAR_SPINNER`, `NO_COLOR`
 - **`NO_COLOR` & `TERM=dumb`**: A non-empty `NO_COLOR` strips all ANSI escape sequences and disables animations; `TERM=dumb` disables animations cleanly.
 
 ### Custom `config.json`
@@ -144,6 +161,7 @@ Default path: `$XDG_CONFIG_HOME/agy-toolbar/config.json` (or `~/.config/agy-tool
 {
   "theme": "tokyo-night",
   "style": "capsules",
+  "layout": "split",
   "bar": "smooth",
   "icons": "nerd",
   "anim": "subtle",
@@ -187,6 +205,7 @@ cd agy-toolbar
 - `--no-config` — Install the binary only without editing `settings.json`
 - `--theme <name>` — Initial theme in `config.json` (e.g. `antigravity`, `chameleon`)
 - `--style <name>` — Initial style in `config.json` (`minimal`, `capsules`, `ascii`, `compact`)
+- `--layout <name>` — Initial segment alignment in `config.json` (`left`, `split`)
 - `--bar <name>` — Initial bar style in `config.json` (`line`, `blocks`, `smooth`, `parallelogram`, `dots`)
 - `--icons <name>` — Initial icon mode in `config.json` (`none`, `unicode`, `nerd`)
 - `--anim <mode>` — Initial animation mode in `config.json` (`off`, `subtle`, `full`)

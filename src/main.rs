@@ -1,5 +1,6 @@
 mod anim;
 mod config;
+mod doctor;
 mod git;
 mod payload;
 mod preview;
@@ -9,35 +10,29 @@ mod theme;
 
 use anim::AnimMode;
 use config::CliAction;
-use payload::{ContextWindow, CostInfo, ModelInfo, StatusPayload, WorkspaceInfo};
+use payload::StatusPayload;
 use state::{DeltaFlash, StateInput};
 use std::env;
 use std::io::{self, IsTerminal, Read};
+use std::path::Path;
+use std::process::ExitCode;
 
-fn sample_payload() -> StatusPayload {
-    StatusPayload {
-        agent_state: Some("idle".to_string()),
-        model: Some(ModelInfo {
-            display_name: Some("Gemini 2.5 Pro".to_string()),
-            ..Default::default()
-        }),
-        context_window: Some(ContextWindow {
-            total_input_tokens: Some(42_000),
-            total_output_tokens: Some(8_500),
-            context_window_size: Some(200_000),
-            used_percentage: Some(25.2),
-            ..Default::default()
-        }),
-        cost: Some(CostInfo {
-            total_usd: Some(0.18),
-            ..Default::default()
-        }),
-        workspace: Some(WorkspaceInfo {
-            current_dir: Some("/home/user/agy-toolbar".to_string()),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
+fn print_saved_preview(path: &Path) {
+    let file_cfg = config::load_config_file(path);
+    let resolved = config::resolve_config(
+        file_cfg,
+        &config::EnvOverrides::from_env(),
+        &config::CliOverrides::default(),
+    );
+    println!(
+        "\n{}",
+        render::render_with_config(
+            &preview::sample_showcase_payload(),
+            &resolved,
+            1,
+            &DeltaFlash::default(),
+        )
+    );
 }
 
 fn resolve_tick() -> u64 {
@@ -88,37 +83,97 @@ fn compute_flash(payload: &StatusPayload, effective_anim: AnimMode) -> DeltaFlas
     state::update(sid, input, state::current_time_ms())
 }
 
-fn main() {
+fn main() -> ExitCode {
     match config::parse_args_from_env() {
         CliAction::Help => {
             print!("{}", config::usage_text());
+            ExitCode::SUCCESS
         }
         CliAction::Version => {
             println!("agy-toolbar {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
         }
-        CliAction::Preview => {
-            println!("{}", preview::render_preview());
+        CliAction::Preview {
+            cfg,
+            filtered,
+            live,
+        } => {
+            if live {
+                if let Err(err) = preview::run_live_preview(&cfg, io::stdout().is_terminal()) {
+                    eprintln!("agy-toolbar: live preview failed: {err}");
+                    return ExitCode::FAILURE;
+                }
+            } else {
+                println!("{}", preview::render_preview_with(&cfg, filtered));
+            }
+            ExitCode::SUCCESS
         }
         CliAction::ListThemes => {
             println!("{}", preview::list_themes());
+            ExitCode::SUCCESS
         }
         CliAction::PrintConfig(cfg) => match serde_json::to_string_pretty(&cfg) {
-            Ok(json) => println!("{json}"),
-            Err(err) => eprintln!("agy-toolbar: failed to serialize config: {err}"),
+            Ok(json) => {
+                println!("{json}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("agy-toolbar: failed to serialize config: {err}");
+                ExitCode::FAILURE
+            }
         },
+        CliAction::Doctor { config_path, cfg } => {
+            let report = doctor::run_doctor(config_path.as_deref(), &cfg);
+            println!("{}", report.output);
+            if report.ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         CliAction::Set { config_path, pairs } => {
             if pairs.is_empty() {
                 eprintln!("agy-toolbar: --set requires at least one key=value pair");
-                return;
+                return ExitCode::FAILURE;
             }
             let Some(path) = config_path.or_else(config::default_config_path) else {
                 eprintln!("agy-toolbar: could not determine config path");
-                return;
+                return ExitCode::FAILURE;
             };
-            if let Err(err) = config::apply_set(&path, &pairs) {
-                eprintln!("agy-toolbar: failed to update {}: {err}", path.display());
-            } else {
-                println!("updated {}", path.display());
+            match config::apply_set(&path, &pairs) {
+                Ok(()) => {
+                    println!("updated {}", path.display());
+                    print_saved_preview(&path);
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("agy-toolbar: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        CliAction::Preset { config_path, name } => {
+            let (canonical, pairs) = match config::preset_pairs(&name) {
+                Ok(res) => res,
+                Err(err) => {
+                    eprintln!("agy-toolbar: {err}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let Some(path) = config_path.or_else(config::default_config_path) else {
+                eprintln!("agy-toolbar: could not determine config path");
+                return ExitCode::FAILURE;
+            };
+            match config::apply_set(&path, &pairs) {
+                Ok(()) => {
+                    println!("applied preset '{canonical}' -> {}", path.display());
+                    print_saved_preview(&path);
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("agy-toolbar: {err}");
+                    ExitCode::FAILURE
+                }
             }
         }
         CliAction::Run(cfg) => {
@@ -135,13 +190,13 @@ fn main() {
                 println!(
                     "\nSAMPLE:\n{}",
                     render::render_with_config(
-                        &sample_payload(),
+                        &preview::sample_showcase_payload(),
                         &cfg,
                         tick,
                         &DeltaFlash::default()
                     )
                 );
-                return;
+                return ExitCode::SUCCESS;
             }
 
             let mut input = String::new();
@@ -158,6 +213,7 @@ fn main() {
                 "{}",
                 render::render_with_config(&payload, &cfg, tick, &flash)
             );
+            ExitCode::SUCCESS
         }
     }
 }

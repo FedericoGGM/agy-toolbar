@@ -12,6 +12,29 @@ const RESET: &str = "\x1b[0m";
 const BAR_SEGMENT: &str = "▉"; // 7/8 left block creates crisp 1/8 hairline gaps between cells
 const SMOOTH_BLOCKS: [char; 8] = ['▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'];
 const DEFAULT_WIDTH: usize = 120;
+const SPLIT_MIN_GAP: usize = 3;
+const COMPACT_BRANCH_MAX_CHARS: usize = 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LayoutMode {
+    Left,
+    Split,
+}
+
+impl LayoutMode {
+    fn from_str_lossy(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "split" => Self::Split,
+            _ => Self::Left,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DetailLevel {
+    Full,
+    Compact,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ChromeStyle {
@@ -75,6 +98,7 @@ struct RenderCtx<'a> {
     palette: &'a Palette,
     use_color: bool,
     style: ChromeStyle,
+    layout: LayoutMode,
     bar: BarStyle,
     icons: IconSet,
     anim_mode: AnimMode,
@@ -277,10 +301,19 @@ fn render_with_config_and_term(
     flash: &DeltaFlash,
     term: Option<&str>,
 ) -> String {
-    let max_width = payload
-        .terminal_width
-        .filter(|&w| w > 0)
-        .unwrap_or(DEFAULT_WIDTH);
+    render_with_config_and_caps(payload, cfg, tick, flash, term, theme::supports_truecolor())
+}
+
+fn render_with_config_and_caps(
+    payload: &StatusPayload,
+    cfg: &ToolbarConfig,
+    tick: u64,
+    flash: &DeltaFlash,
+    term: Option<&str>,
+    truecolor: bool,
+) -> String {
+    let explicit_width = payload.terminal_width.filter(|&w| w > 0);
+    let max_width = explicit_width.unwrap_or(DEFAULT_WIDTH);
 
     let model_id = payload
         .model
@@ -293,13 +326,7 @@ fn render_with_config_and_term(
         .and_then(|m| m.display_name.as_deref())
         .unwrap_or("");
 
-    let palette = theme::resolve(
-        &cfg.theme,
-        model_id,
-        model_display,
-        &cfg.colors,
-        theme::supports_truecolor(),
-    );
+    let palette = theme::resolve(&cfg.theme, model_id, model_display, &cfg.colors, truecolor);
 
     let anim_mode = anim::effective_mode(AnimMode::from_str_lossy(&cfg.anim), cfg.no_color, term);
 
@@ -307,6 +334,7 @@ fn render_with_config_and_term(
         palette: &palette,
         use_color: !cfg.no_color,
         style: ChromeStyle::from_str_lossy(&cfg.style),
+        layout: LayoutMode::from_str_lossy(&cfg.layout),
         bar: BarStyle::from_str_lossy(&cfg.bar),
         icons: IconSet::from_str_lossy(&cfg.icons),
         anim_mode,
@@ -317,30 +345,28 @@ fn render_with_config_and_term(
     };
 
     let sep = ctx.separator();
+    let use_split = ctx.layout == LayoutMode::Split
+        && explicit_width.is_some()
+        && ctx.style != ChromeStyle::Compact;
 
-    let mut line1_segs = match &cfg.line1 {
-        Some(keys) => build_custom_line(payload, keys, &ctx),
-        None => build_line1(payload, &ctx),
+    let build_l1 = |detail: DetailLevel| match &cfg.line1 {
+        Some(keys) => build_custom_line_parts(payload, keys, &ctx, detail),
+        None => build_line1_parts(payload, &ctx, detail),
     };
-    let line2_segs = match &cfg.line2 {
-        Some(keys) => build_custom_line(payload, keys, &ctx),
-        None => build_line2(payload, &ctx),
+    let build_l2 = |detail: DetailLevel| match &cfg.line2 {
+        Some(keys) => build_custom_line_parts(payload, keys, &ctx, detail),
+        None => build_line2_parts(payload, &ctx, detail),
     };
 
     let output = if ctx.style == ChromeStyle::Compact {
-        line1_segs.extend(line2_segs);
-        join_fitting(&line1_segs, max_width, &sep)
+        render_compact_single_line(&build_l1, &build_l2, max_width, &sep)
     } else {
-        let line1 = join_fitting(&line1_segs, max_width, &sep);
-        if line2_segs.is_empty() {
+        let line1 = render_responsive_line(&build_l1, max_width, &sep, use_split);
+        let line2 = render_responsive_line(&build_l2, max_width, &sep, use_split);
+        if line2.is_empty() {
             line1
         } else {
-            let line2 = join_fitting(&line2_segs, max_width, &sep);
-            if line2.is_empty() {
-                line1
-            } else {
-                format!("{line1}\n{line2}")
-            }
+            format!("{line1}\n{line2}")
         }
     };
 
@@ -351,55 +377,145 @@ fn render_with_config_and_term(
     }
 }
 
-fn build_line1(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Vec<String> {
-    let mut segs = Vec::new();
-    segs.push(format_state(p, ctx));
+struct LineParts {
+    left: Vec<String>,
+    right: Vec<String>,
+}
+
+impl LineParts {
+    fn into_merged(mut self) -> Vec<String> {
+        self.left.extend(self.right);
+        self.left
+    }
+}
+
+fn joined_width(segs: &[String], sep_width: usize) -> usize {
+    if segs.is_empty() {
+        0
+    } else {
+        segs.iter().map(|s| visible_width(s)).sum::<usize>() + sep_width * (segs.len() - 1)
+    }
+}
+
+fn render_compact_single_line(
+    build_l1: &dyn Fn(DetailLevel) -> LineParts,
+    build_l2: &dyn Fn(DetailLevel) -> LineParts,
+    max_width: usize,
+    sep: &str,
+) -> String {
+    let sep_w = visible_width(sep);
+    let mut full = build_l1(DetailLevel::Full).into_merged();
+    full.extend(build_l2(DetailLevel::Full).into_merged());
+    if joined_width(&full, sep_w) <= max_width {
+        return full.join(sep);
+    }
+
+    let mut compact = build_l1(DetailLevel::Compact).into_merged();
+    compact.extend(build_l2(DetailLevel::Compact).into_merged());
+    join_fitting(&compact, max_width, sep)
+}
+
+fn render_responsive_line(
+    build: &dyn Fn(DetailLevel) -> LineParts,
+    max_width: usize,
+    sep: &str,
+    use_split: bool,
+) -> String {
+    let sep_w = visible_width(sep);
+    let full = build(DetailLevel::Full);
+    if full.left.is_empty() && full.right.is_empty() {
+        return String::new();
+    }
+
+    if use_split && !full.left.is_empty() && !full.right.is_empty() {
+        let lw = joined_width(&full.left, sep_w);
+        let rw = joined_width(&full.right, sep_w);
+        if lw + SPLIT_MIN_GAP + rw <= max_width {
+            let pad = " ".repeat(max_width - lw - rw);
+            return format!("{}{pad}{}", full.left.join(sep), full.right.join(sep));
+        }
+
+        let compact = build(DetailLevel::Compact);
+        if !compact.left.is_empty() && !compact.right.is_empty() {
+            let clw = joined_width(&compact.left, sep_w);
+            let crw = joined_width(&compact.right, sep_w);
+            if clw + SPLIT_MIN_GAP + crw <= max_width {
+                let pad = " ".repeat(max_width - clw - crw);
+                return format!("{}{pad}{}", compact.left.join(sep), compact.right.join(sep));
+            }
+        }
+        return join_fitting(&compact.into_merged(), max_width, sep);
+    }
+
+    let full_all = full.into_merged();
+    if joined_width(&full_all, sep_w) <= max_width {
+        return full_all.join(sep);
+    }
+
+    let compact_all = build(DetailLevel::Compact).into_merged();
+    join_fitting(&compact_all, max_width, sep)
+}
+
+fn build_line1_parts(p: &StatusPayload, ctx: &RenderCtx<'_>, detail: DetailLevel) -> LineParts {
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    left.push(format_state(p, ctx));
 
     if let Some(seg) = format_model(p, ctx) {
-        segs.push(seg);
+        left.push(seg);
     }
     if let Some(c) = &p.context_window {
-        if let Some(seg) = format_context(c, p.exceeds_200k_tokens.unwrap_or(false), ctx) {
-            segs.push(seg);
+        if let Some(seg) = format_context(c, p.exceeds_200k_tokens.unwrap_or(false), ctx, detail) {
+            left.push(seg);
         }
     }
     if let Some(cost) = &p.cost {
-        if let Some(seg) = format_cost(cost, ctx) {
-            segs.push(seg);
+        if let Some(seg) = format_cost(cost, ctx, detail) {
+            right.push(seg);
         }
     }
     if let Some(c) = &p.context_window {
         if let Some(seg) = format_cache_hit(c, ctx) {
-            segs.push(seg);
+            right.push(seg);
         }
     }
 
-    segs
+    LineParts { left, right }
 }
 
-fn build_line2(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Vec<String> {
-    let mut segs = Vec::new();
+fn build_line2_parts(p: &StatusPayload, ctx: &RenderCtx<'_>, detail: DetailLevel) -> LineParts {
+    let mut left = Vec::new();
+    let mut right = Vec::new();
 
-    if let Some(seg) = format_workspace_with_git(p, ctx) {
-        segs.push(seg);
+    if let Some(seg) = format_workspace_with_git(p, ctx, detail) {
+        left.push(seg);
     }
     if let Some(seg) = format_modes(p, ctx) {
-        segs.push(seg);
+        left.push(seg);
     }
     if let Some(quotas) = &p.quota {
-        if let Some(seg) = format_quota(quotas, ctx) {
-            segs.push(seg);
+        if let Some(seg) = format_quota(quotas, ctx, detail) {
+            right.push(seg);
         }
     }
-    if let Some(seg) = format_activity(p, ctx) {
-        segs.push(seg);
+    if let Some(seg) = format_activity(p, ctx, detail) {
+        right.push(seg);
     }
 
-    segs
+    LineParts { left, right }
 }
 
-fn build_custom_line(p: &StatusPayload, keys: &[String], ctx: &RenderCtx<'_>) -> Vec<String> {
-    let mut segs = Vec::new();
+fn is_secondary_telemetry_key(key: &str) -> bool {
+    matches!(key, "cost" | "cache" | "quota" | "agents")
+}
+
+fn build_custom_line_parts(
+    p: &StatusPayload,
+    keys: &[String],
+    ctx: &RenderCtx<'_>,
+    detail: DetailLevel,
+) -> LineParts {
+    let mut items: Vec<(String, String)> = Vec::new();
     for raw in keys {
         let key = raw.trim().to_ascii_lowercase();
         let seg = match key.as_str() {
@@ -409,27 +525,43 @@ fn build_custom_line(p: &StatusPayload, keys: &[String], ctx: &RenderCtx<'_>) ->
             "effort" => format_effort(p, ctx),
             "plan_tier" => format_plan_tier(p, ctx),
             "workspace" => format_workspace_only(p, ctx),
-            "branch" => format_branch_only(p, ctx),
+            "branch" => format_branch_only(p, ctx, detail),
             "git_op" => format_git_op(p, ctx),
             "title" => format_title(p, ctx),
-            "ctx" => p
-                .context_window
-                .as_ref()
-                .and_then(|c| format_context(c, p.exceeds_200k_tokens.unwrap_or(false), ctx)),
+            "ctx" => p.context_window.as_ref().and_then(|c| {
+                format_context(c, p.exceeds_200k_tokens.unwrap_or(false), ctx, detail)
+            }),
             "cache" => p
                 .context_window
                 .as_ref()
                 .and_then(|c| format_cache_hit(c, ctx)),
-            "agents" => format_activity(p, ctx),
-            "cost" => p.cost.as_ref().and_then(|c| format_cost(c, ctx)),
-            "quota" => p.quota.as_ref().and_then(|q| format_quota(q, ctx)),
+            "agents" => format_activity(p, ctx, detail),
+            "cost" => p.cost.as_ref().and_then(|c| format_cost(c, ctx, detail)),
+            "quota" => p.quota.as_ref().and_then(|q| format_quota(q, ctx, detail)),
             _ => None,
         };
         if let Some(s) = seg {
-            segs.push(s);
+            items.push((key, s));
         }
     }
-    segs
+
+    if ctx.layout != LayoutMode::Split || items.len() < 2 {
+        return LineParts {
+            left: items.into_iter().map(|(_, s)| s).collect(),
+            right: Vec::new(),
+        };
+    }
+
+    let mut split_at = items.len();
+    while split_at > 1 && is_secondary_telemetry_key(&items[split_at - 1].0) {
+        split_at -= 1;
+    }
+
+    let right_items = items.split_off(split_at);
+    LineParts {
+        left: items.into_iter().map(|(_, s)| s).collect(),
+        right: right_items.into_iter().map(|(_, s)| s).collect(),
+    }
 }
 
 fn workspace_dir(p: &StatusPayload) -> Option<&str> {
@@ -439,7 +571,36 @@ fn workspace_dir(p: &StatusPayload) -> Option<&str> {
         .or(p.cwd.as_deref())
 }
 
-fn format_workspace_with_git(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
+fn compact_branch_name(branch: &str, detail: DetailLevel) -> String {
+    if detail == DetailLevel::Compact && branch.chars().count() > COMPACT_BRANCH_MAX_CHARS {
+        let mut s: String = branch.chars().take(COMPACT_BRANCH_MAX_CHARS - 1).collect();
+        s.push('…');
+        s
+    } else {
+        branch.to_string()
+    }
+}
+
+fn format_worktree_badge(ctx: &RenderCtx<'_>, detail: DetailLevel) -> String {
+    let label = if ctx.style == ChromeStyle::Ascii {
+        "[wt]"
+    } else {
+        match (ctx.icons, detail) {
+            (IconSet::None, _) => "[wt]",
+            (IconSet::Unicode, DetailLevel::Full) => "⇄ wt",
+            (IconSet::Unicode, DetailLevel::Compact) => "⇄",
+            (IconSet::Nerd, DetailLevel::Full) => "\u{f126} wt",
+            (IconSet::Nerd, DetailLevel::Compact) => "\u{f126}",
+        }
+    };
+    ctx.paint_dim(label, ctx.palette.muted)
+}
+
+fn format_workspace_with_git(
+    p: &StatusPayload,
+    ctx: &RenderCtx<'_>,
+    detail: DetailLevel,
+) -> Option<String> {
     let dir = workspace_dir(p)?;
     let path = Path::new(dir);
     let name = path
@@ -452,7 +613,7 @@ fn format_workspace_with_git(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<S
         &format!("{}{name}", ctx.icon("workspace")),
         ctx.palette.workspace,
     );
-    let branch = git::current_branch(path);
+    let branch = git::current_branch(path).map(|b| compact_branch_name(&b, detail));
     let mut seg = match branch {
         Some(b) => match ctx.icons {
             IconSet::None => format!(
@@ -471,6 +632,11 @@ fn format_workspace_with_git(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<S
         },
         None => dir_painted,
     };
+
+    if git::is_linked_worktree(path) {
+        seg.push(' ');
+        seg.push_str(&format_worktree_badge(ctx, detail));
+    }
 
     if let Some(op) = git::git_operation(dir) {
         let badge = format!("{}{op}", ctx.icon("git_op"));
@@ -502,13 +668,23 @@ fn format_workspace_only(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<Strin
     ))
 }
 
-fn format_branch_only(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
+fn format_branch_only(
+    p: &StatusPayload,
+    ctx: &RenderCtx<'_>,
+    detail: DetailLevel,
+) -> Option<String> {
     let dir = workspace_dir(p)?;
-    let branch = git::current_branch(Path::new(dir))?;
-    Some(ctx.paint(
+    let path = Path::new(dir);
+    let branch = compact_branch_name(&git::current_branch(path)?, detail);
+    let mut seg = ctx.paint(
         &format!("{}{branch}", ctx.icon("branch")),
         ctx.palette.branch,
-    ))
+    );
+    if git::is_linked_worktree(path) {
+        seg.push(' ');
+        seg.push_str(&format_worktree_badge(ctx, detail));
+    }
+    Some(seg)
 }
 
 fn format_git_op(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
@@ -606,7 +782,7 @@ fn render_mode_pill(label: &str, color: Color, ctx: &RenderCtx<'_>) -> String {
     }
 }
 
-fn format_activity(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
+fn format_activity(p: &StatusPayload, ctx: &RenderCtx<'_>, detail: DetailLevel) -> Option<String> {
     let mut activity = Vec::new();
     if let Some(subagents) = &p.subagents {
         if !subagents.is_empty() {
@@ -619,10 +795,15 @@ fn format_activity(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
             } else {
                 subagents.len().to_string()
             };
-            let mut text = match ctx.icons {
-                IconSet::Nerd => format!("{}{count}", ctx.icon("agents")),
-                IconSet::Unicode => format!("{}{count} agents", ctx.icon("agents")),
-                IconSet::None => format!("{count} agents"),
+            let mut text = match (ctx.icons, detail) {
+                (IconSet::Nerd, _) | (IconSet::Unicode, DetailLevel::Compact) => {
+                    format!("{}{count}", ctx.icon("agents"))
+                }
+                (IconSet::Unicode, DetailLevel::Full) => {
+                    format!("{}{count} agents", ctx.icon("agents"))
+                }
+                (IconSet::None, DetailLevel::Full) => format!("{count} agents"),
+                (IconSet::None, DetailLevel::Compact) => format!("{count}ag"),
             };
             if running > 0 && ctx.anim_mode != AnimMode::Off {
                 text.push(' ');
@@ -638,10 +819,15 @@ fn format_activity(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
     }
     if let Some(tasks) = p.task_count.filter(|&n| n > 0) {
         let label = if tasks == 1 { "task" } else { "tasks" };
-        let text = match ctx.icons {
-            IconSet::Nerd => format!("{}{tasks}", ctx.icon("tasks")),
-            IconSet::Unicode => format!("{}{tasks} {label}", ctx.icon("tasks")),
-            IconSet::None => format!("{tasks} {label}"),
+        let text = match (ctx.icons, detail) {
+            (IconSet::Nerd, _) | (IconSet::Unicode, DetailLevel::Compact) => {
+                format!("{}{tasks}", ctx.icon("tasks"))
+            }
+            (IconSet::Unicode, DetailLevel::Full) => {
+                format!("{}{tasks} {label}", ctx.icon("tasks"))
+            }
+            (IconSet::None, DetailLevel::Full) => format!("{tasks} {label}"),
+            (IconSet::None, DetailLevel::Compact) => format!("{tasks}t"),
         };
         activity.push(ctx.paint(&text, ctx.palette.text_secondary));
     }
@@ -651,18 +837,28 @@ fn format_activity(p: &StatusPayload, ctx: &RenderCtx<'_>) -> Option<String> {
         } else {
             "artifacts"
         };
-        let text = match ctx.icons {
-            IconSet::Nerd => format!("{}{artifacts}", ctx.icon("artifacts")),
-            IconSet::Unicode => format!("{}{artifacts} {label}", ctx.icon("artifacts")),
-            IconSet::None => format!("{artifacts} {label}"),
+        let text = match (ctx.icons, detail) {
+            (IconSet::Nerd, _) | (IconSet::Unicode, DetailLevel::Compact) => {
+                format!("{}{artifacts}", ctx.icon("artifacts"))
+            }
+            (IconSet::Unicode, DetailLevel::Full) => {
+                format!("{}{artifacts} {label}", ctx.icon("artifacts"))
+            }
+            (IconSet::None, DetailLevel::Full) => format!("{artifacts} {label}"),
+            (IconSet::None, DetailLevel::Compact) => format!("{artifacts}a"),
         };
         activity.push(ctx.paint(&text, ctx.palette.text_secondary));
     }
     if let Some(queued) = p.pending_input_count.filter(|&n| n > 0) {
-        let text = match ctx.icons {
-            IconSet::Nerd => format!("{}{queued}", ctx.icon("queued")),
-            IconSet::Unicode => format!("{}{queued} queued", ctx.icon("queued")),
-            IconSet::None => format!("{queued} queued"),
+        let text = match (ctx.icons, detail) {
+            (IconSet::Nerd, _) | (IconSet::Unicode, DetailLevel::Compact) => {
+                format!("{}{queued}", ctx.icon("queued"))
+            }
+            (IconSet::Unicode, DetailLevel::Full) => {
+                format!("{}{queued} queued", ctx.icon("queued"))
+            }
+            (IconSet::None, DetailLevel::Full) => format!("{queued} queued"),
+            (IconSet::None, DetailLevel::Compact) => format!("{queued}q"),
         };
         activity.push(ctx.paint(&text, ctx.palette.warn));
     }
@@ -789,7 +985,12 @@ fn format_state(p: &StatusPayload, ctx: &RenderCtx<'_>) -> String {
     anim::wrap_urgent_blink(&rendered, is_urgent && ctx.can_blink())
 }
 
-fn format_context(c: &ContextWindow, exceeds_200k: bool, ctx: &RenderCtx<'_>) -> Option<String> {
+fn format_context(
+    c: &ContextWindow,
+    exceeds_200k: bool,
+    ctx: &RenderCtx<'_>,
+    detail: DetailLevel,
+) -> Option<String> {
     let pct = c.used_percentage.or_else(|| {
         let size = c.context_window_size.filter(|&s| s > 0)?;
         let used = c.total_input_tokens.unwrap_or(0) + c.total_output_tokens.unwrap_or(0);
@@ -813,22 +1014,26 @@ fn format_context(c: &ContextWindow, exceeds_200k: bool, ctx: &RenderCtx<'_>) ->
     };
 
     let used_tokens = c.total_input_tokens.unwrap_or(0) + c.total_output_tokens.unwrap_or(0);
-    let token_detail = match (used_tokens > 0, c.context_window_size.filter(|&s| s > 0)) {
-        (_, Some(size)) => format!(
-            " {}",
-            ctx.paint_dim(
-                &format!("({}/{})", format_tokens(used_tokens), format_tokens(size)),
-                ctx.palette.muted
-            )
-        ),
-        (true, None) => format!(
-            " {}",
-            ctx.paint_dim(
-                &format!("({})", format_tokens(used_tokens)),
-                ctx.palette.muted
-            )
-        ),
-        (false, None) => String::new(),
+    let token_detail = if detail == DetailLevel::Compact {
+        String::new()
+    } else {
+        match (used_tokens > 0, c.context_window_size.filter(|&s| s > 0)) {
+            (_, Some(size)) => format!(
+                " {}",
+                ctx.paint_dim(
+                    &format!("({}/{})", format_tokens(used_tokens), format_tokens(size)),
+                    ctx.palette.muted
+                )
+            ),
+            (true, None) => format!(
+                " {}",
+                ctx.paint_dim(
+                    &format!("({})", format_tokens(used_tokens)),
+                    ctx.palette.muted
+                )
+            ),
+            (false, None) => String::new(),
+        }
     };
 
     let compact_flash = ctx
@@ -887,7 +1092,7 @@ fn format_cache_hit(c: &ContextWindow, ctx: &RenderCtx<'_>) -> Option<String> {
     Some(ctx.paint(&text, ctx.palette.state_work))
 }
 
-fn format_cost(cost: &CostInfo, ctx: &RenderCtx<'_>) -> Option<String> {
+fn format_cost(cost: &CostInfo, ctx: &RenderCtx<'_>, detail: DetailLevel) -> Option<String> {
     let total = cost.total_usd?;
     let prefix = if cost.estimated.unwrap_or(false) {
         "~"
@@ -896,11 +1101,14 @@ fn format_cost(cost: &CostInfo, ctx: &RenderCtx<'_>) -> Option<String> {
     };
 
     let formatted = format_usd(total);
-    let sub = cost
-        .subagent_usd
-        .filter(|&s| s >= 0.005)
-        .map(|s| format!(" (+{} sub)", format_usd(s)))
-        .unwrap_or_default();
+    let sub = if detail == DetailLevel::Compact {
+        String::new()
+    } else {
+        cost.subagent_usd
+            .filter(|&s| s >= 0.005)
+            .map(|s| format!(" (+{} sub)", format_usd(s)))
+            .unwrap_or_default()
+    };
 
     let mut seg = ctx.paint(&format!("{prefix}{formatted}{sub}"), ctx.palette.cost);
     if let Some(delta) = ctx.flash.cost_delta {
@@ -910,7 +1118,11 @@ fn format_cost(cost: &CostInfo, ctx: &RenderCtx<'_>) -> Option<String> {
     Some(seg)
 }
 
-fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, ctx: &RenderCtx<'_>) -> Option<String> {
+fn format_quota(
+    quotas: &BTreeMap<String, QuotaBucket>,
+    ctx: &RenderCtx<'_>,
+    detail: DetailLevel,
+) -> Option<String> {
     let best = quotas
         .iter()
         .filter(|(_, q)| !q.disabled.unwrap_or(false))
@@ -928,9 +1140,10 @@ fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, ctx: &RenderCtx<'_>) -> 
     };
 
     let label = if ctx.icons == IconSet::None {
-        match quota_window_label(key) {
-            Some(window) => format!("quota {window} {pct:.0}%"),
-            None => format!("quota {pct:.0}%"),
+        match (quota_window_label(key), detail) {
+            (Some("weekly"), DetailLevel::Compact) => format!("quota wk {pct:.0}%"),
+            (Some(window), _) => format!("quota {window} {pct:.0}%"),
+            (None, _) => format!("quota {pct:.0}%"),
         }
     } else {
         let icon = ctx.icon("quota");
@@ -941,16 +1154,20 @@ fn format_quota(quotas: &BTreeMap<String, QuotaBucket>, ctx: &RenderCtx<'_>) -> 
         }
     };
 
-    let reset = bucket
-        .reset_in_seconds
-        .filter(|&s| s > 0)
-        .map(|s| {
-            format!(
-                " {}",
-                ctx.paint_dim(&format!("({})", format_duration(s)), ctx.palette.muted)
-            )
-        })
-        .unwrap_or_default();
+    let reset = if detail == DetailLevel::Compact {
+        String::new()
+    } else {
+        bucket
+            .reset_in_seconds
+            .filter(|&s| s > 0)
+            .map(|s| {
+                format!(
+                    " {}",
+                    ctx.paint_dim(&format!("({})", format_duration(s)), ctx.palette.muted)
+                )
+            })
+            .unwrap_or_default()
+    };
 
     let seg = format!("{}{reset}", ctx.paint(&label, color));
     let is_critical = pct < 10.0;
@@ -1597,6 +1814,7 @@ mod tests {
             palette: &palette,
             use_color: false,
             style: ChromeStyle::Minimal,
+            layout: LayoutMode::Left,
             bar: BarStyle::Blocks,
             icons: IconSet::None,
             anim_mode: AnimMode::Off,
@@ -1624,12 +1842,15 @@ mod tests {
             },
         );
 
-        let five_hour = format_quota(&quotas, &ctx).expect("quota segment");
+        let five_hour = format_quota(&quotas, &ctx, DetailLevel::Full).expect("quota segment");
         assert_eq!(five_hour, "quota 5h 42% (3h12m)");
 
         quotas.get_mut("gemini-5h").unwrap().remaining_fraction = Some(0.95);
-        let weekly = format_quota(&quotas, &ctx).expect("quota segment");
+        let weekly = format_quota(&quotas, &ctx, DetailLevel::Full).expect("quota segment");
         assert_eq!(weekly, "quota weekly 85% (6d11h)");
+        let weekly_compact =
+            format_quota(&quotas, &ctx, DetailLevel::Compact).expect("compact quota segment");
+        assert_eq!(weekly_compact, "quota wk 85%");
 
         assert_eq!(quota_window_label("3p-5h"), Some("5h"));
         assert_eq!(quota_window_label("claude-5-hour"), Some("5h"));
@@ -1652,19 +1873,39 @@ mod tests {
             ..Default::default()
         };
 
-        // Default `line` bar uses palette.divider (71, 85, 105) for 1px recessed `─` track and omits brackets.
-        let colored = render_with_color(&payload, true);
+        // Default `line` bar uses palette.divider (71, 85, 105 in antigravity) for 1px recessed `─` track and omits brackets.
+        let colored = render_with_config_and_caps(
+            &payload,
+            &ToolbarConfig::default(),
+            0,
+            &DeltaFlash::default(),
+            Some("xterm-256color"),
+            true,
+        );
         assert!(colored.contains("\x1b[38;2;71;85;105m"));
         assert!(colored.contains("────────"));
         assert!(colored.contains("0.0%"));
         assert!(colored.contains("(0/1.0M)"));
+
+        // Without truecolor capability, default `auto` theme falls back to `ansi16` (no 24-bit RGB sequences).
+        let fallback_16 = render_with_config_and_caps(
+            &payload,
+            &ToolbarConfig::default(),
+            0,
+            &DeltaFlash::default(),
+            Some("xterm"),
+            false,
+        );
+        assert!(!fallback_16.contains("38;2;"));
+        assert!(!fallback_16.contains("48;2;"));
+        assert!(fallback_16.contains("────────"));
 
         let plain = render_with_color(&payload, false);
         assert!(!plain.contains('\x1b'));
         assert!(plain.contains("──────── 0.0% (0/1.0M)"));
 
         // `blocks` bar preserves `[░░░░░░░░]` / `bar_empty_healthy` (36, 66, 59) recessed slots.
-        let blocks_colored = render_with_config(
+        let blocks_colored = render_with_config_and_caps(
             &payload,
             &ToolbarConfig {
                 bar: "blocks".into(),
@@ -1672,6 +1913,8 @@ mod tests {
             },
             0,
             &DeltaFlash::default(),
+            Some("xterm-256color"),
+            true,
         );
         assert!(blocks_colored.contains("\x1b[38;2;36;66;59m"));
         assert!(blocks_colored.contains("0.0%"));
@@ -1699,6 +1942,7 @@ mod tests {
             palette: &palette,
             use_color: true,
             style: ChromeStyle::Minimal,
+            layout: LayoutMode::Left,
             bar: BarStyle::Smooth,
             icons: IconSet::None,
             anim_mode: AnimMode::Off,
@@ -1945,6 +2189,7 @@ mod tests {
             palette: &palette,
             use_color: false,
             style: ChromeStyle::Minimal,
+            layout: LayoutMode::Left,
             bar: BarStyle::Blocks,
             icons: IconSet::None,
             anim_mode: AnimMode::Off,
@@ -2118,5 +2363,123 @@ mod tests {
         assert!(lines[0].contains("high"));
         assert!(lines[0].contains("Pro"));
         assert_eq!(lines[1], "Build custom Rust status bar");
+    }
+
+    #[test]
+    fn progressive_compaction_retains_trailing_segments_before_dropping() {
+        let tmp_root =
+            env::temp_dir().join(format!("agy-toolbar-compact-width-{}", std::process::id()));
+        let repo_dir = tmp_root.join("agy-toolbar");
+        std::fs::create_dir_all(repo_dir.join(".git")).unwrap();
+        std::fs::write(
+            repo_dir.join(".git/HEAD"),
+            "ref: refs/heads/feat/very-long-responsive-layout-branch\n",
+        )
+        .unwrap();
+
+        let mut payload = sample_payload();
+        payload.workspace = Some(WorkspaceInfo {
+            current_dir: Some(repo_dir.to_string_lossy().into_owned()),
+            project_dir: Some(repo_dir.to_string_lossy().into_owned()),
+        });
+        // At 78 cols, full segments would overflow (> 95 cols) and drop cache & activity,
+        // whereas progressive compaction strips parentheticals and keeps all segments visible.
+        payload.terminal_width = Some(78);
+
+        let cfg = ToolbarConfig {
+            icons: "unicode".into(),
+            no_color: true,
+            ..ToolbarConfig::default()
+        };
+        let out = render_with_config(&payload, &cfg, 0, &DeltaFlash::default());
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2);
+        for line in &lines {
+            assert!(
+                visible_width(line) <= 78,
+                "exceeded 78 cols ({}): {line}",
+                visible_width(line)
+            );
+        }
+        // Line 1 compacted `(149k/1.0M)` and `(+$0.09 sub)` so both `$0.42` and `↯ 25%` still fit!
+        assert!(lines[0].contains("$0.42"), "missing cost: {}", lines[0]);
+        assert!(lines[0].contains("↯ 25%"), "missing cache: {}", lines[0]);
+        assert!(!lines[0].contains("(149k/1.0M)"));
+        assert!(!lines[0].contains("+$0.09 sub"));
+
+        // Line 2 truncated branch, dropped `(6d11h)`, and compacted activity words so quota + activity fit!
+        assert!(
+            lines[1].contains("feat/very-long-resp…"),
+            "expected truncated branch: {}",
+            lines[1]
+        );
+        assert!(lines[1].contains("◕ wk 94%"), "missing quota: {}", lines[1]);
+        assert!(
+            lines[1].contains("◈ 1/2 · ▪ 1 · ▫ 2"),
+            "missing compacted activity: {}",
+            lines[1]
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn split_layout_right_aligns_secondary_telemetry_and_renders_worktree_badge() {
+        let tmp_root = env::temp_dir().join(format!("agy-toolbar-split-wt-{}", std::process::id()));
+        let wt_dir = tmp_root.join("agy-toolbar-wt");
+        let real_git = tmp_root.join("main/.git/worktrees/agy-toolbar-wt");
+        std::fs::create_dir_all(&wt_dir).unwrap();
+        std::fs::create_dir_all(&real_git).unwrap();
+        std::fs::write(
+            wt_dir.join(".git"),
+            format!("gitdir: {}\n", real_git.display()),
+        )
+        .unwrap();
+        std::fs::write(real_git.join("HEAD"), "ref: refs/heads/feat/wt-test\n").unwrap();
+
+        let mut payload = sample_payload();
+        payload.workspace = Some(WorkspaceInfo {
+            current_dir: Some(wt_dir.to_string_lossy().into_owned()),
+            project_dir: Some(wt_dir.to_string_lossy().into_owned()),
+        });
+        payload.terminal_width = Some(110);
+
+        let cfg = ToolbarConfig {
+            layout: "split".into(),
+            icons: "unicode".into(),
+            no_color: true,
+            ..ToolbarConfig::default()
+        };
+        let out = render_with_config(&payload, &cfg, 0, &DeltaFlash::default());
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            visible_width(lines[0]),
+            110,
+            "line 1 not right-aligned: {}",
+            lines[0]
+        );
+        assert_eq!(
+            visible_width(lines[1]),
+            110,
+            "line 2 not right-aligned: {}",
+            lines[1]
+        );
+        assert!(lines[0].ends_with("↯ 25%"));
+        assert!(lines[1].contains("agy-toolbar-wt › feat/wt-test ⇄ wt"));
+        assert!(lines[1].ends_with("▫ 2 artifacts"));
+
+        // Narrow terminal gracefully falls back without overflowing terminal_width.
+        payload.terminal_width = Some(52);
+        let narrow = render_with_config(&payload, &cfg, 0, &DeltaFlash::default());
+        for line in narrow.lines() {
+            assert!(
+                visible_width(line) <= 52,
+                "split narrow line overflowed 52 ({}): {line}",
+                visible_width(line)
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&tmp_root);
     }
 }

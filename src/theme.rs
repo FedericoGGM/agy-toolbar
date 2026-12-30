@@ -124,6 +124,61 @@ pub struct Palette {
     pub pill_mode_bg: Color,
 }
 
+/// All semantic palette color tokens accepted by `colors.<token>` overrides.
+pub const COLOR_TOKENS: &[&str] = &[
+    "text_primary",
+    "text_secondary",
+    "muted",
+    "divider",
+    "dot",
+    "state_ready",
+    "state_work",
+    "state_tool",
+    "state_ask",
+    "state_review",
+    "state_auth",
+    "state_err",
+    "workspace",
+    "branch",
+    "cost",
+    "healthy",
+    "warn",
+    "danger",
+    "bar_empty_healthy",
+    "bar_empty_warn",
+    "bar_empty_danger",
+    "pill_ready_fg",
+    "pill_ready_bg",
+    "pill_work_fg",
+    "pill_work_bg",
+    "pill_tool_fg",
+    "pill_tool_bg",
+    "pill_ask_fg",
+    "pill_ask_bg",
+    "pill_review_fg",
+    "pill_review_bg",
+    "pill_auth_fg",
+    "pill_auth_bg",
+    "pill_err_fg",
+    "pill_err_bg",
+    "pill_mode_fg",
+    "pill_mode_bg",
+];
+
+/// Returns `true` if `name` is `"auto"` or a known built-in theme name (case-insensitive).
+pub fn is_valid_theme(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    lower == "auto" || THEME_NAMES.contains(&lower.as_str())
+}
+
+/// Normalizes a color token name (`-` -> `_`, trimmed, lowercase) and checks if it exists on `Palette`.
+pub fn normalize_color_token(key: &str) -> Option<String> {
+    let normalized = key.trim().to_ascii_lowercase().replace('-', "_");
+    COLOR_TOKENS
+        .contains(&normalized.as_str())
+        .then_some(normalized)
+}
+
 impl Palette {
     /// Applies a single semantic token override. Returns `false` if `key` is unknown.
     pub fn apply_override(&mut self, key: &str, color: Color) -> bool {
@@ -172,13 +227,27 @@ impl Palette {
     }
 }
 
-/// Checks `COLORTERM` for `truecolor` or `24bit`.
+/// Checks `COLORTERM` (`truecolor` / `24bit`) or truecolor `TERM` suffixes (`-direct`, `-truecolor`).
 pub fn supports_truecolor() -> bool {
-    env::var("COLORTERM").ok().is_some_and(|v| {
+    supports_truecolor_env(
+        env::var("COLORTERM").ok().as_deref(),
+        env::var("TERM").ok().as_deref(),
+    )
+}
+
+/// Pure helper evaluating truecolor support from `COLORTERM` and `TERM` values.
+pub fn supports_truecolor_env(colorterm: Option<&str>, term: Option<&str>) -> bool {
+    if colorterm.is_some_and(|v| {
         matches!(
             v.trim().to_ascii_lowercase().as_str(),
             "truecolor" | "24bit"
         )
+    }) {
+        return true;
+    }
+    term.is_some_and(|v| {
+        let lower = v.trim().to_ascii_lowercase();
+        lower.ends_with("-direct") || lower.ends_with("-truecolor")
     })
 }
 
@@ -1250,6 +1319,29 @@ mod tests {
         assert_eq!(resolve("auto", "", "", &empty, true).name, "antigravity");
         assert_eq!(resolve("", "", "", &empty, false).name, "ansi16");
         assert_eq!(resolve("AUTO", "", "", &empty, false).name, "ansi16");
+
+        assert!(supports_truecolor_env(Some("truecolor"), None));
+        assert!(supports_truecolor_env(Some("24bit"), Some("dumb")));
+        assert!(supports_truecolor_env(None, Some("xterm-direct")));
+        assert!(!supports_truecolor_env(None, Some("xterm-256color")));
+        assert!(!supports_truecolor_env(None, None));
+    }
+
+    #[test]
+    fn color_tokens_match_palette_apply_override() {
+        let mut p = antigravity();
+        for token in COLOR_TOKENS {
+            assert_eq!(normalize_color_token(token).as_deref(), Some(*token));
+            assert!(
+                p.apply_override(token, Color::Rgb(1, 2, 3)),
+                "COLOR_TOKENS entry {token} rejected by apply_override"
+            );
+        }
+        assert!(normalize_color_token("pill-mode-bg").is_some());
+        assert!(normalize_color_token("sky").is_none());
+        assert!(is_valid_theme("auto"));
+        assert!(is_valid_theme("Tokyo-Night"));
+        assert!(!is_valid_theme("solarized"));
     }
 
     #[test]
