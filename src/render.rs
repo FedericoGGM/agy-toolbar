@@ -1757,7 +1757,21 @@ mod tests {
 
     #[test]
     fn icon_modes_drop_boilerplate_words_and_apply_typographic_hierarchy() {
+        let tmp_root =
+            env::temp_dir().join(format!("agy-toolbar-render-icons-{}", std::process::id()));
+        let repo_dir = tmp_root.join("agy-toolbar");
+        std::fs::create_dir_all(repo_dir.join(".git")).unwrap();
+        std::fs::write(
+            repo_dir.join(".git/HEAD"),
+            "ref: refs/heads/feat/ui-polish\n",
+        )
+        .unwrap();
+
         let mut payload = sample_payload();
+        payload.workspace = Some(WorkspaceInfo {
+            current_dir: Some(repo_dir.to_string_lossy().into_owned()),
+            project_dir: Some(repo_dir.to_string_lossy().into_owned()),
+        });
         payload.exceeds_200k_tokens = Some(true);
         payload.pending_input_count = Some(1);
         payload.terminal_width = Some(140);
@@ -1779,12 +1793,12 @@ mod tests {
         assert!(unicode_plain.contains("◧ ━─────── 14.2%! (149k/1.0M)"));
         assert!(unicode_plain.contains("↯ 25%"));
         assert!(unicode_plain.contains("◕ wk 94% (6d11h)"));
-        assert!(unicode_plain.contains("agy-toolbar › "));
+        assert!(unicode_plain.contains("agy-toolbar › feat/ui-polish"));
         assert!(unicode_plain.contains("◈ 1/2 agents · ▪ 1 task · ▫ 2 artifacts · » 1 queued"));
         assert!(!unicode_plain.contains("ctx"));
         assert!(!unicode_plain.contains("cache"));
         assert!(!unicode_plain.contains("quota"));
-        assert!(!unicode_plain.contains("(main)"));
+        assert!(!unicode_plain.contains("(feat/ui-polish)"));
 
         let nerd_colored = render_with_config(
             &payload,
@@ -1810,7 +1824,7 @@ mod tests {
         assert!(nerd_plain.contains("\u{f2db} ━─────── 14.2%! (149k/1.0M)"));
         assert!(nerd_plain.contains("\u{f0e7} 25%"));
         assert!(nerd_plain.contains("\u{f200} wk 94% (6d11h)"));
-        assert!(nerd_plain.contains("\u{f07b} agy-toolbar  \u{e725} "));
+        assert!(nerd_plain.contains("\u{f07b} agy-toolbar  \u{e725} feat/ui-polish"));
         assert!(nerd_plain.contains("\u{f14e} PLAN"));
         assert!(nerd_plain.contains("\u{f0c0} 1/2 · \u{f0ae} 1 · \u{f15c} 2 · \u{f01c} 1"));
         assert!(!nerd_plain.contains("ctx"));
@@ -1820,6 +1834,8 @@ mod tests {
         assert!(!nerd_plain.contains("task"));
         assert!(!nerd_plain.contains("artifacts"));
         assert!(!nerd_plain.contains("queued"));
+
+        let _ = std::fs::remove_dir_all(&tmp_root);
     }
 
     #[test]
