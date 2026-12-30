@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const DEFAULT_THEME: &str = "auto";
 pub const DEFAULT_STYLE: &str = "minimal";
+pub const DEFAULT_LAYOUT: &str = "left";
 pub const DEFAULT_BAR: &str = "line";
 pub const DEFAULT_ICONS: &str = "none";
 pub const DEFAULT_ANIM: &str = "off";
@@ -19,6 +20,7 @@ pub const DEFAULT_URGENT_BLINK: bool = true;
 pub const PRESET_NAMES: &[&str] = &["default", "nerd", "compact", "ascii"];
 
 const VALID_STYLES: &[&str] = &["minimal", "capsules", "ascii", "compact"];
+const VALID_LAYOUTS: &[&str] = &["left", "split"];
 const VALID_BARS: &[&str] = &["line", "thin", "blocks", "smooth", "parallelogram", "dots"];
 const VALID_ICONS: &[&str] = &["none", "unicode", "nerd"];
 const VALID_ANIMS: &[&str] = &["off", "subtle", "full"];
@@ -32,6 +34,7 @@ static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 pub struct ToolbarConfig {
     pub theme: String,
     pub style: String,
+    pub layout: String,
     pub bar: String,
     pub icons: String,
     pub anim: String,
@@ -51,6 +54,7 @@ impl Default for ToolbarConfig {
         Self {
             theme: DEFAULT_THEME.to_string(),
             style: DEFAULT_STYLE.to_string(),
+            layout: DEFAULT_LAYOUT.to_string(),
             bar: DEFAULT_BAR.to_string(),
             icons: DEFAULT_ICONS.to_string(),
             anim: DEFAULT_ANIM.to_string(),
@@ -76,6 +80,7 @@ impl ToolbarConfig {
         };
 
         self.style = normalize_choice(&self.style, VALID_STYLES, DEFAULT_STYLE);
+        self.layout = normalize_choice(&self.layout, VALID_LAYOUTS, DEFAULT_LAYOUT);
         self.bar = normalize_choice(&self.bar, VALID_BARS, DEFAULT_BAR);
         if self.bar == "thin" {
             self.bar = "line".to_string();
@@ -102,6 +107,7 @@ fn normalize_choice(value: &str, valid: &[&str], default: &str) -> String {
 pub struct CliOverrides {
     pub theme: Option<String>,
     pub style: Option<String>,
+    pub layout: Option<String>,
     pub bar: Option<String>,
     pub icons: Option<String>,
     pub anim: Option<String>,
@@ -110,10 +116,11 @@ pub struct CliOverrides {
 }
 
 impl CliOverrides {
-    /// Returns `true` if any visual rendering flag (`--theme`, `--style`, `--bar`, `--icons`, `--anim`, `--spinner`) was set.
+    /// Returns `true` if any visual rendering flag (`--theme`, `--style`, `--layout`, `--bar`, `--icons`, `--anim`, `--spinner`) was set.
     pub fn has_visual_overrides(&self) -> bool {
         self.theme.is_some()
             || self.style.is_some()
+            || self.layout.is_some()
             || self.bar.is_some()
             || self.icons.is_some()
             || self.anim.is_some()
@@ -126,6 +133,7 @@ impl CliOverrides {
 pub struct EnvOverrides {
     pub theme: Option<String>,
     pub style: Option<String>,
+    pub layout: Option<String>,
     pub bar: Option<String>,
     pub icons: Option<String>,
     pub anim: Option<String>,
@@ -139,6 +147,7 @@ impl EnvOverrides {
         Self {
             theme: non_empty_env("AGY_TOOLBAR_THEME"),
             style: non_empty_env("AGY_TOOLBAR_STYLE"),
+            layout: non_empty_env("AGY_TOOLBAR_LAYOUT"),
             bar: non_empty_env("AGY_TOOLBAR_BAR"),
             icons: non_empty_env("AGY_TOOLBAR_ICONS"),
             anim: non_empty_env("AGY_TOOLBAR_ANIM"),
@@ -323,6 +332,12 @@ pub fn parse_args_with_env(args: &[String], env_overrides: &EnvOverrides) -> Cli
                     i += 1;
                 }
             }
+            "--layout" => {
+                if let Some(val) = args.get(i + 1) {
+                    cli.layout = Some(val.clone());
+                    i += 1;
+                }
+            }
             "--bar" => {
                 if let Some(val) = args.get(i + 1) {
                     cli.bar = Some(val.clone());
@@ -358,6 +373,8 @@ pub fn parse_args_with_env(args: &[String], env_overrides: &EnvOverrides) -> Cli
                     cli.theme = Some(val.to_string());
                 } else if let Some(val) = arg.strip_prefix("--style=") {
                     cli.style = Some(val.to_string());
+                } else if let Some(val) = arg.strip_prefix("--layout=") {
+                    cli.layout = Some(val.to_string());
                 } else if let Some(val) = arg.strip_prefix("--bar=") {
                     cli.bar = Some(val.to_string());
                 } else if let Some(val) = arg.strip_prefix("--icons=") {
@@ -465,6 +482,9 @@ pub fn resolve_config(
     if let Some(v) = &env_overrides.style {
         cfg.style = v.clone();
     }
+    if let Some(v) = &env_overrides.layout {
+        cfg.layout = v.clone();
+    }
     if let Some(v) = &env_overrides.bar {
         cfg.bar = v.clone();
     }
@@ -483,6 +503,9 @@ pub fn resolve_config(
     }
     if let Some(v) = &cli.style {
         cfg.style = v.clone();
+    }
+    if let Some(v) = &cli.layout {
+        cfg.layout = v.clone();
     }
     if let Some(v) = &cli.bar {
         cfg.bar = v.clone();
@@ -595,6 +618,16 @@ fn validate_set_pair(key: &str, value: &str) -> io::Result<SetMutation> {
             }
             Ok(SetMutation::String("style", val_lower))
         }
+        "layout" => {
+            if !VALID_LAYOUTS.contains(&val_lower.as_str()) {
+                return Err(invalid_input(format!(
+                    "unknown layout '{}' (valid: {})",
+                    value.trim(),
+                    VALID_LAYOUTS.join(", ")
+                )));
+            }
+            Ok(SetMutation::String("layout", val_lower))
+        }
         "bar" => {
             if !VALID_BARS.contains(&val_lower.as_str()) {
                 return Err(invalid_input(format!(
@@ -653,7 +686,7 @@ fn validate_set_pair(key: &str, value: &str) -> io::Result<SetMutation> {
             Ok(SetMutation::Bool("urgent_blink", parsed))
         }
         _ => Err(invalid_input(format!(
-            "unknown config key '{trimmed_key}' (valid: theme, style, bar, icons, anim, spinner, urgent_blink, colors.<token>)"
+            "unknown config key '{trimmed_key}' (valid: theme, style, layout, bar, icons, anim, spinner, urgent_blink, colors.<token>)"
         ))),
     }
 }
@@ -682,6 +715,12 @@ pub fn inspect_config_file(path: &Path) -> Result<Option<Vec<String>>, String> {
         warnings.push(format!(
             "unknown style '{}' (falling back to {DEFAULT_STYLE})",
             raw.style
+        ));
+    }
+    if !VALID_LAYOUTS.contains(&raw.layout.trim().to_ascii_lowercase().as_str()) {
+        warnings.push(format!(
+            "unknown layout '{}' (falling back to {DEFAULT_LAYOUT})",
+            raw.layout
         ));
     }
     if !VALID_BARS.contains(&raw.bar.trim().to_ascii_lowercase().as_str()) {
@@ -815,6 +854,7 @@ USAGE:
 OPTIONS:
   --theme <name>       Color theme (default: auto -> antigravity / ansi16)
   --style <name>       Layout style: minimal, capsules, ascii, compact
+  --layout <name>      Segment alignment: left (default), split (right-align secondary telemetry)
   --bar <name>         Bar style: line, blocks, smooth, parallelogram, dots
   --icons <name>       Icon mode: none, unicode, nerd
   --anim <name>        Animation mode: off, subtle, full
@@ -831,7 +871,7 @@ OPTIONS:
   -V, --version        Show version information
 
 ENV:
-  AGY_TOOLBAR_THEME, AGY_TOOLBAR_STYLE, AGY_TOOLBAR_BAR,
+  AGY_TOOLBAR_THEME, AGY_TOOLBAR_STYLE, AGY_TOOLBAR_LAYOUT, AGY_TOOLBAR_BAR,
   AGY_TOOLBAR_ICONS, AGY_TOOLBAR_ANIM, AGY_TOOLBAR_SPINNER, NO_COLOR
 "
 }
@@ -875,6 +915,7 @@ mod tests {
         let env_cfg = EnvOverrides {
             theme: Some("env-theme".to_string()),
             style: Some("ascii".to_string()),
+            layout: Some("split".to_string()),
             bar: Some("parallelogram".to_string()),
             icons: None,
             anim: None,
@@ -885,6 +926,7 @@ mod tests {
         let cli = CliOverrides {
             theme: Some("cli-theme".to_string()),
             style: Some("compact".to_string()),
+            layout: None,
             bar: None,
             icons: None,
             anim: None,
@@ -895,6 +937,7 @@ mod tests {
         let resolved = resolve_config(file_cfg, &env_cfg, &cli);
         assert_eq!(resolved.theme, "cli-theme");
         assert_eq!(resolved.style, "compact");
+        assert_eq!(resolved.layout, "split");
         assert_eq!(resolved.bar, "parallelogram");
         assert_eq!(resolved.icons, "unicode");
         assert_eq!(resolved.anim, DEFAULT_ANIM);
@@ -909,6 +952,7 @@ mod tests {
             "--theme",
             "tokyo-night",
             "--style=capsules",
+            "--layout=split",
             "--bar",
             "parallelogram",
             "--icons=nerd",
@@ -926,6 +970,7 @@ mod tests {
             CliAction::Run(cfg) => {
                 assert_eq!(cfg.theme, "tokyo-night");
                 assert_eq!(cfg.style, "capsules");
+                assert_eq!(cfg.layout, "split");
                 assert_eq!(cfg.bar, "parallelogram");
                 assert_eq!(cfg.icons, "nerd");
                 assert_eq!(cfg.anim, "full");
@@ -1153,6 +1198,7 @@ mod tests {
             ("them", "nord"),
             ("theme", "solarized-xyz"),
             ("style", "rounded"),
+            ("layout", "center"),
             ("bar", "zigzag"),
             ("icons", "emoji"),
             ("anim", "hyper"),
