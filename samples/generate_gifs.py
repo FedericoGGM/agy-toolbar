@@ -34,6 +34,8 @@ FONT_ITALIC_PATHS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf",
 ]
 FONT_FALLBACK_PATHS = [
+    "/usr/share/fonts/truetype/font-awesome/fontawesome-webfont.ttf",
+    "/usr/share/fonts/truetype/font-awesome/fa-6.7.2-solid-900.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
 ]
@@ -294,8 +296,48 @@ class TerminalRenderer:
         self.font_italic = _load_font(FONT_ITALIC_PATHS, font_size)
         self.font_title = _load_font(FONT_REGULAR_PATHS, 12)
         self.fallbacks = [
-            ImageFont.truetype(p, size=font_size) for p in FONT_FALLBACK_PATHS if os.path.exists(p)
+            ImageFont.truetype(p, size=font_size - 2 if "font-awesome" in p else font_size)
+            for p in FONT_FALLBACK_PATHS
+            if os.path.exists(p)
         ]
+        all_fonts = [self.font_reg, self.font_bold, self.font_italic, *self.fallbacks]
+        self._notdef = {id(f): bytes(f.getmask("\u0378")) for f in all_fonts}
+        self._glyph_cache: dict[
+            tuple[str, bool, bool], tuple[ImageFont.FreeTypeFont, int, int]
+        ] = {}
+
+    def _font_has_glyph(self, font: ImageFont.FreeTypeFont, ch: str) -> bool:
+        mask = bytes(font.getmask(ch))
+        return len(mask) > 0 and mask != self._notdef[id(font)]
+
+    def _resolve_font(
+        self, ch: str, bold: bool, italic: bool
+    ) -> tuple[ImageFont.FreeTypeFont, int, int]:
+        key = (ch, bold, italic)
+        cached = self._glyph_cache.get(key)
+        if cached is not None:
+            return cached
+
+        primary = self.font_bold if bold else (self.font_italic if italic else self.font_reg)
+        if self._font_has_glyph(primary, ch):
+            res = (primary, 0, 3)
+            self._glyph_cache[key] = res
+            return res
+
+        for fb in self.fallbacks:
+            if self._font_has_glyph(fb, ch):
+                bbox = fb.getbbox(ch)
+                gw = bbox[2] - bbox[0]
+                gh = bbox[3] - bbox[1]
+                dx = int(round((self.cell_w - gw) / 2.0 - bbox[0]))
+                dy = int(round((self.cell_h - gh) / 2.0 - bbox[1]))
+                res = (fb, dx, dy)
+                self._glyph_cache[key] = res
+                return res
+
+        res = (primary, 0, 3)
+        self._glyph_cache[key] = res
+        return res
 
     def _draw_vector_glyph(
         self,
@@ -327,7 +369,21 @@ class TerminalRenderer:
             bw = max(1, int(round(w * frac)))
             top = y + int(round(h * 0.24))
             bot = y + int(round(h * 0.76))
+            # Keep smooth-bar background track confined to the bar band rather than full line height.
+            if bg != self._active_card_bg:
+                draw.rectangle([x, y, x + w - 1, y + h - 1], fill=self._active_card_bg)
+                draw.rectangle([x, top, x + w - 1, bot], fill=bg)
             draw.rectangle([x, top, x + bw - 1, bot], fill=fg)
+            return True
+
+        # Midline horizontal progress bar (`--bar line`): ━ (filled) and ─ (recessed track)
+        if ch == "━":
+            my = int(round(cy))
+            draw.rectangle([x, my - 1, x + w - 1, my + 1], fill=fg)
+            return True
+        if ch == "─":
+            my = int(round(cy))
+            draw.line([(x, my), (x + w - 1, my)], fill=fg, width=1)
             return True
 
         # Lower block elements (equalizer / wave): ▁▂▃▄▅▆▇
@@ -409,10 +465,26 @@ class TerminalRenderer:
                 draw.ellipse([cx - r, cy + dy - r, cx + r, cy + dy + r], fill=fg)
             return True
 
-        # Small filled square: ▪
+        # Small filled / outline square: ▪ ▫ ◧
         if ch == "▪":
             r = min(w, h) * 0.24
             draw.rectangle([cx - r, cy - r, cx + r, cy + r], fill=fg)
+            return True
+        if ch == "▫":
+            r = min(w, h) * 0.26
+            draw.rectangle([cx - r, cy - r, cx + r, cy + r], outline=fg, width=1)
+            return True
+        if ch == "◧":
+            r = min(w, h) * 0.34
+            x0, y0, x1, y1 = (
+                int(round(cx - r)),
+                int(round(cy - r)),
+                int(round(cx + r)),
+                int(round(cy + r)),
+            )
+            mx = int(round(cx))
+            draw.rectangle([x0, y0, x1, y1], outline=fg, width=1)
+            draw.rectangle([x0, y0, mx, y1], fill=fg)
             return True
 
         # Bullseye: ◎
@@ -437,10 +509,16 @@ class TerminalRenderer:
             draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=fg)
             return True
 
-        # Diamond: ◆
+        # Diamond: ◆ ◈
         if ch == "◆":
             r = min(w, h) * 0.34
             draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)], fill=fg)
+            return True
+        if ch == "◈":
+            ro = min(w, h) * 0.38
+            ri = min(w, h) * 0.16
+            draw.polygon([(cx, cy - ro), (cx + ro, cy), (cx, cy + ro), (cx - ro, cy)], outline=fg)
+            draw.polygon([(cx, cy - ri), (cx + ri, cy), (cx, cy + ri), (cx - ri, cy)], fill=fg)
             return True
 
         # Box / separator vertical bar: │
@@ -486,13 +564,33 @@ class TerminalRenderer:
             ]
             draw.line(pts, fill=fg, width=2, joint="curve")
             return True
-        if ch == "⎇":
-            lx = x + w * 0.30
-            rx = x + w * 0.72
-            draw.line([(lx, y + h * 0.28), (lx, y + h * 0.74)], fill=fg, width=2)
-            draw.line([(lx, y + h * 0.58), (rx, y + h * 0.34)], fill=fg, width=2)
-            for px, py in ((lx, y + h * 0.26), (lx, y + h * 0.75), (rx, y + h * 0.32)):
-                draw.ellipse([px - 2.0, py - 2.0, px + 2.0, py + 2.0], fill=fg)
+        if ch in ("⎇", "\ue725", "\ue728"):
+            lx = x + w * 0.28
+            rx = x + w * 0.74
+            draw.line([(lx, y + h * 0.26), (lx, y + h * 0.74)], fill=fg, width=2)
+            draw.line([(lx, y + h * 0.58), (rx, y + h * 0.36)], fill=fg, width=2)
+            for px, py in ((lx, y + h * 0.25), (lx, y + h * 0.75), (rx, y + h * 0.34)):
+                draw.ellipse([px - 1.8, py - 1.8, px + 1.8, py + 1.8], fill=fg)
+            return True
+        if ch == "\U000f06a9":  # Nerd Font MDI robot / model icon (1-cell crisp glyph)
+            bx0, by0 = int(round(x + w * 0.14)), int(round(y + h * 0.33))
+            bx1, by1 = int(round(x + w * 0.86)), int(round(y + h * 0.74))
+            mx = int(round(cx))
+            draw.line([(mx, int(round(y + h * 0.20))), (mx, by0)], fill=fg, width=1)
+            draw.rounded_rectangle([bx0, by0, bx1, by1], radius=2, outline=fg, width=1)
+            ey = int(round(y + h * 0.50))
+            draw.point([(bx0 + 2, ey), (bx1 - 2, ey)], fill=fg)
+            return True
+        if ch == "\ue62b":  # Seti Vim 'V' glyph
+            draw.line(
+                [
+                    (x + w * 0.18, y + h * 0.28),
+                    (cx, y + h * 0.74),
+                    (x + w * 0.82, y + h * 0.28),
+                ],
+                fill=fg,
+                width=2,
+            )
             return True
         if ch == "⚡":
             pts = [
@@ -592,6 +690,7 @@ class TerminalRenderer:
             draw.text((bx0 + 8, by0 + 2), btext, font=self.font_title, fill=bcol)
 
         # Text area
+        self._active_card_bg = palette["bg"]
         x_origin = cx0 + pad_x
         y_origin = cy0 + header_h + pad_y
 
@@ -615,12 +714,8 @@ class TerminalRenderer:
                     continue
 
                 if not self._draw_vector_glyph(draw, ch, x, y, fg, bg):
-                    font = (
-                        self.font_bold
-                        if st.bold
-                        else (self.font_italic if st.italic else self.font_reg)
-                    )
-                    draw.text((x, y + 3), ch, font=font, fill=fg)
+                    font, dx, dy = self._resolve_font(ch, st.bold, st.italic)
+                    draw.text((x + dx, y + dy), ch, font=font, fill=fg)
 
                 if st.underline:
                     uy = y + self.cell_h - 4
@@ -673,7 +768,7 @@ def base_payload(
     tool_confirm: bool = False,
     subagents: list[dict] | None = None,
     session_id: str = "demo-session-gif-01",
-    term_width: int = 104,
+    term_width: int = 112,
 ) -> dict:
     if subagents is None:
         subagents = [
@@ -762,8 +857,19 @@ def save_gif(
 
 
 def gen_antigravity_default(renderer: TerminalRenderer) -> None:
-    args = ["--theme", "antigravity", "--style", "minimal", "--bar", "blocks", "--anim", "full"]
-    title = "agy-toolbar --theme antigravity --style minimal --bar blocks --anim full"
+    args = [
+        "--theme",
+        "antigravity",
+        "--style",
+        "minimal",
+        "--bar",
+        "line",
+        "--icons",
+        "unicode",
+        "--anim",
+        "full",
+    ]
+    title = "agy-toolbar --theme antigravity --style minimal --bar line --icons unicode --anim full"
     ansi_frames = []
     for i in range(16):
         pct = 18.0 + (i / 15.0) * 64.0
@@ -894,13 +1000,15 @@ def gen_capsules_smooth(renderer: TerminalRenderer) -> None:
         "--bar",
         "smooth",
         "--icons",
-        "unicode",
+        "nerd",
         "--anim",
         "full",
         "--spinner",
         "orbit",
     ]
-    title = "agy-toolbar --theme tokyo-night --style capsules --bar smooth --icons unicode --spinner orbit"
+    title = (
+        "agy-toolbar --theme tokyo-night --style capsules --bar smooth --icons nerd --spinner orbit"
+    )
     ansi_frames = []
     for i in range(12):
         pct = 28.0 + (i / 11.0) * 52.0
@@ -964,8 +1072,21 @@ def gen_ascii_minimal(renderer: TerminalRenderer) -> None:
 
 
 def gen_urgent_and_flashes(renderer: TerminalRenderer) -> None:
-    args = ["--theme", "antigravity", "--style", "minimal", "--bar", "blocks", "--anim", "full"]
-    title = "agy-toolbar --theme antigravity --anim full (alerts & live state flashes)"
+    args = [
+        "--theme",
+        "antigravity",
+        "--style",
+        "minimal",
+        "--bar",
+        "line",
+        "--icons",
+        "unicode",
+        "--anim",
+        "full",
+    ]
+    title = (
+        "agy-toolbar --theme antigravity --bar line --icons unicode --anim full (alerts & flashes)"
+    )
     items = []
 
     # 1. ASK (tool_confirmation_pending: true) — 4 frames showing blink breathing
@@ -1010,8 +1131,8 @@ def gen_urgent_and_flashes(renderer: TerminalRenderer) -> None:
         ansi_before = run_toolbar(p_before, args, tick=8, xdg_runtime_dir=tmpdir)
         items.append((ansi_before, "WORKING", (137, 180, 250), False, 650))
 
-        # Sleep briefly so real state.rs records a genuine turn duration (~4.2s feels authentic!)
-        time.sleep(4.2)
+        # Sleep briefly so real state.rs records a genuine turn duration (~2.1s)
+        time.sleep(2.1)
 
         p_after = base_payload(
             agent_state="idle",

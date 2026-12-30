@@ -86,8 +86,8 @@ pub fn render_preview_with(cfg: &ToolbarConfig, filtered: bool) -> String {
 
     // Section 0: Effective / requested configuration across states
     out.push_str(&format!(
-        "=== Effective Config (theme={}, style={}, bar={}, icons={}, anim={}) ===\n",
-        cfg.theme, cfg.style, cfg.bar, cfg.icons, cfg.anim
+        "=== Effective Config (theme={}, style={}, layout={}, bar={}, icons={}, anim={}) ===\n",
+        cfg.theme, cfg.style, cfg.layout, cfg.bar, cfg.icons, cfg.anim
     ));
     for (label, payload) in [
         ("ready", &idle_payload),
@@ -148,6 +148,19 @@ pub fn render_preview_with(cfg: &ToolbarConfig, filtered: bool) -> String {
         out.push_str(&render_with_config(payload, &cfg, tick, &flash));
         out.push('\n');
     }
+    let split_cfg = ToolbarConfig {
+        layout: "split".to_string(),
+        icons: "unicode".to_string(),
+        ..ToolbarConfig::default()
+    };
+    out.push_str("\n[layout: split]\n");
+    out.push_str(&render_with_config(
+        &working_payload,
+        &split_cfg,
+        tick,
+        &flash,
+    ));
+    out.push('\n');
 
     // Section 4: Bar styles
     out.push_str("\n=== Bar Styles ===\n");
@@ -382,7 +395,7 @@ mod tests {
         };
         let focused = render_preview_with(&cfg, true);
         assert!(focused.contains(
-            "=== Effective Config (theme=nord, style=capsules, bar=smooth, icons=nerd, anim=off) ==="
+            "=== Effective Config (theme=nord, style=capsules, layout=left, bar=smooth, icons=nerd, anim=off) ==="
         ));
         assert!(focused.contains("[ready]"));
         assert!(focused.contains("[working]"));

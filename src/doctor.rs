@@ -151,8 +151,8 @@ fn run_doctor_with_snapshot(
     // 5. Effective settings + glyph cell alignment ruler + sample render
     lines.push(String::new());
     lines.push(format!(
-        "Effective settings: theme={} (resolved={}) style={} bar={} icons={} anim={} spinner={}",
-        cfg.theme, active_palette.name, cfg.style, cfg.bar, cfg.icons, cfg.anim, cfg.spinner
+        "Effective settings: theme={} (resolved={}) style={} layout={} bar={} icons={} anim={} spinner={}",
+        cfg.theme, active_palette.name, cfg.style, cfg.layout, cfg.bar, cfg.icons, cfg.anim, cfg.spinner
     ));
     lines.push(String::new());
     lines.push("Glyph alignment ruler (rightmost '|' bars must align vertically):".to_string());

@@ -4,28 +4,41 @@ use std::path::{Path, PathBuf};
 /// Reads the current git branch (or short detached commit SHA) directly from `.git/HEAD`
 /// without spawning a `git` subprocess, keeping status bar latency under a millisecond.
 pub fn current_branch(start_dir: &Path) -> Option<String> {
-    let git_dir = find_git_dir(start_dir)?;
+    let (git_dir, _) = resolve_git_dir(start_dir)?;
     let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
     parse_head(&head)
 }
 
+/// Returns `true` when `start_dir` is inside a linked git worktree (`git worktree add`)
+/// rather than a primary `.git/` repository or submodule.
+pub fn is_linked_worktree(start_dir: &Path) -> bool {
+    resolve_git_dir(start_dir).is_some_and(|(_, is_wt)| is_wt)
+}
+
 fn find_git_dir(start_dir: &Path) -> Option<PathBuf> {
+    resolve_git_dir(start_dir).map(|(dir, _)| dir)
+}
+
+fn resolve_git_dir(start_dir: &Path) -> Option<(PathBuf, bool)> {
     let mut dir = Some(start_dir);
     while let Some(current) = dir {
         let candidate = current.join(".git");
         if candidate.is_dir() {
-            return Some(candidate);
+            return Some((candidate, false));
         }
         if candidate.is_file() {
             // Worktree or submodule: `.git` is a file containing `gitdir: <path>`.
             if let Ok(content) = fs::read_to_string(&candidate) {
                 if let Some(rel) = content.trim().strip_prefix("gitdir:") {
                     let path = PathBuf::from(rel.trim());
-                    return Some(if path.is_absolute() {
+                    let resolved = if path.is_absolute() {
                         path
                     } else {
                         current.join(path)
-                    });
+                    };
+                    let is_worktree = resolved.join("commondir").is_file()
+                        || resolved.components().any(|c| c.as_os_str() == "worktrees");
+                    return Some((resolved, is_worktree));
                 }
             }
         }
@@ -220,5 +233,22 @@ mod tests {
             git_operation(rel_worktree.to_str().unwrap()),
             Some("CHERRY-PICK")
         );
+        assert!(is_linked_worktree(&worktree));
+        assert!(is_linked_worktree(&rel_worktree));
+
+        let nested_wt = worktree.join("src/nested");
+        fs::create_dir_all(&nested_wt).unwrap();
+        assert!(is_linked_worktree(&nested_wt));
+
+        // Primary repo (.git directory) and submodule (.git/modules/<name>) are NOT linked worktrees.
+        let primary_repo = root.path().join("main");
+        assert!(!is_linked_worktree(&primary_repo));
+
+        let submod = root.path().join("submod");
+        let submod_git = root.path().join("main/.git/modules/submod");
+        fs::create_dir_all(&submod).unwrap();
+        fs::create_dir_all(&submod_git).unwrap();
+        fs::write(submod.join(".git"), "gitdir: ../main/.git/modules/submod\n").unwrap();
+        assert!(!is_linked_worktree(&submod));
     }
 }
