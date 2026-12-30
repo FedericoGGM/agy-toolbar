@@ -45,7 +45,8 @@ Segments are joined in priority order and automatically dropped when `terminal_w
 
 | Theme | Description |
 | :--- | :--- |
-| `antigravity` | Default truecolor dark palette (emerald, sky, amber, coral, violet) |
+| `auto` *(default)* | Selects `antigravity` when `COLORTERM` is `truecolor`/`24bit` (or `TERM=*-direct`) and `ansi16` otherwise |
+| `antigravity` | Signature truecolor dark palette (emerald, sky, amber, coral, violet) |
 | `catppuccin-mocha` | Warm pastel dark theme |
 | `catppuccin-latte` | High-contrast light terminal theme |
 | `tokyo-night` | Deep indigo night palette |
@@ -104,19 +105,31 @@ Segments are joined in priority order and automatically dropped when `terminal_w
 ## CLI Workflows
 
 ```bash
-# Visual gallery of all themes, styles, and bars
+# Apply a curated preset with instant 2-line preview (default, nerd, compact, ascii)
+agy-toolbar --preset nerd
+
+# Visual gallery of all themes, styles, bars, and icon sets
 agy-toolbar --preview
 
-# List built-in theme names
-agy-toolbar --list-themes
+# Preview specific flag overrides or presets without modifying config.json
+agy-toolbar --preview --theme nord --icons nerd
+agy-toolbar --preview --preset compact
 
-# Switch settings atomically while preserving unrelated keys
+# Animate spinners, context progression, urgent blink, and flashes in-place
+agy-toolbar --preview --live
+
+# Diagnose terminal truecolor, font glyph cell alignment, config.json, and agy hook
+agy-toolbar --doctor
+
+# Validate & switch settings atomically with instant 2-line preview
 agy-toolbar --set theme=nord anim=subtle
 
-# Override nested hex colors or booleans via --set
+# Override or clear ('none') nested semantic hex colors or booleans via --set
 agy-toolbar --set urgent_blink=false colors.state_ready=#34d399
+agy-toolbar --set colors.state_ready=none
 
-# Inspect the resolved effective config as JSON
+# List built-in theme names or inspect resolved config as JSON
+agy-toolbar --list-themes
 agy-toolbar --print-config
 
 # Usage and version
