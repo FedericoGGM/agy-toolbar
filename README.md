@@ -10,7 +10,7 @@ It reads the JSON session snapshot piped to `stdin` by `agy` and renders a compa
 
 ## Visual Showcase
 
-| Default (`antigravity` / `minimal` / `blocks`) | Model-reactive (`chameleon`) |
+| Default (`antigravity` / `minimal` / `line`) | Model-reactive (`chameleon`) |
 | :---: | :---: |
 | ![Default antigravity theme](samples/antigravity-default.gif) | ![Chameleon model-family accents](samples/chameleon-models.gif) |
 
@@ -74,15 +74,16 @@ Segments are joined in priority order and automatically dropped when `terminal_w
 - `compact` — Single-line layout merging line 1 and line 2
 
 ### Progress Bars (`--bar`)
-- `blocks` *(default)* — Solid block cells
+- `line` *(default)* — Clean midline horizontal track (`━`/`─`), no outer brackets
+- `blocks` — Solid block cells
 - `smooth` — Fine sub-cell Unicode progress fill
 - `parallelogram` — Slanted block cells
 - `dots` — Compact dot meter
 
 ### Icon Sets (`--icons`)
 - `none` *(default)* — Text-only labels, no icon glyphs required
-- `unicode` — Standard Unicode symbols (`◆`, `◎`, `⚡`, `▪`, `⎇`, `◔`, `⋮`). Note that the branch symbol is `⎇` (`U+2387`, *Alternative Key Symbol*) rather than a dedicated git fork glyph, and its width/spacing can vary by terminal font.
-- `nerd` — Nerd Font glyphs (including the git branch glyph `\u{e725}` and folder/model/agent icons). Requires a Nerd Font configured in your **local terminal emulator** (for example: *JetBrainsMono Nerd Font*, *FiraCode Nerd Font*, or *MesloLGS NF*). If icons appear as `?` or missing-glyph boxes, your terminal font does not include Nerd Font glyphs — switch back with:
+- `unicode` — Crisp 1-column monochrome geometric symbols (`●`, `◆`, `◧`, `↯`, `◕`, `◈`, `›`) with no color-emoji overrides or fallback-prone `⎇` keyboard glyphs; drops redundant `ctx`, `cache`, and `quota` word labels.
+- `nerd` — Nerd Font glyphs including stateful agent/mode badges (``, ``, ``, ``, ``, ``, ``), folder/branch (``, ``), microchip context (``), bolt cache (``), pie-chart quota (``), and compact activity counters (``, ``, ``), omitting redundant word labels (`ctx`, `cache`, `quota`, `agents`). Requires a Nerd Font configured in your **local terminal emulator** (for example: *JetBrainsMono Nerd Font*, *FiraCode Nerd Font*, or *MesloLGS NF*). If icons appear as `?` or missing-glyph boxes, your terminal font does not include Nerd Font glyphs — switch back with:
   ```bash
   agy-toolbar --set icons=unicode
   ```
@@ -186,7 +187,7 @@ cd agy-toolbar
 - `--no-config` — Install the binary only without editing `settings.json`
 - `--theme <name>` — Initial theme in `config.json` (e.g. `antigravity`, `chameleon`)
 - `--style <name>` — Initial style in `config.json` (`minimal`, `capsules`, `ascii`, `compact`)
-- `--bar <name>` — Initial bar style in `config.json` (`blocks`, `smooth`, `parallelogram`, `dots`)
+- `--bar <name>` — Initial bar style in `config.json` (`line`, `blocks`, `smooth`, `parallelogram`, `dots`)
 - `--icons <name>` — Initial icon mode in `config.json` (`none`, `unicode`, `nerd`)
 - `--anim <mode>` — Initial animation mode in `config.json` (`off`, `subtle`, `full`)
 - `--reset-config` — Overwrite existing `config.json` and reset `statusLine.command` args

@@ -38,7 +38,7 @@ Install options:
   --no-config           Install binary only; do not edit settings.json
   --theme <name>        Initial theme in config.json (e.g. antigravity, chameleon)
   --style <name>        Initial style in config.json (minimal, capsules, ascii, compact)
-  --bar <name>          Initial bar style in config.json (blocks, smooth, parallelogram, dots)
+  --bar <name>          Initial bar style in config.json (line, blocks, smooth, parallelogram, dots)
   --icons <name>        Initial icon mode in config.json (none, unicode, nerd)
   --anim <mode>         Initial animation mode in config.json (off, subtle, full)
   --reset-config        Overwrite existing config.json and statusLine.command args

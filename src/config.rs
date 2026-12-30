@@ -9,14 +9,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const DEFAULT_THEME: &str = "antigravity";
 pub const DEFAULT_STYLE: &str = "minimal";
-pub const DEFAULT_BAR: &str = "blocks";
+pub const DEFAULT_BAR: &str = "line";
 pub const DEFAULT_ICONS: &str = "none";
 pub const DEFAULT_ANIM: &str = "off";
 pub const DEFAULT_SPINNER: &str = "braille";
 pub const DEFAULT_URGENT_BLINK: bool = true;
 
 const VALID_STYLES: &[&str] = &["minimal", "capsules", "ascii", "compact"];
-const VALID_BARS: &[&str] = &["blocks", "smooth", "parallelogram", "dots"];
+const VALID_BARS: &[&str] = &["line", "thin", "blocks", "smooth", "parallelogram", "dots"];
 const VALID_ICONS: &[&str] = &["none", "unicode", "nerd"];
 const VALID_ANIMS: &[&str] = &["off", "subtle", "full"];
 const VALID_SPINNERS: &[&str] = &["braille", "orbit", "pulse", "wave", "ascii"];
@@ -74,6 +74,9 @@ impl ToolbarConfig {
 
         self.style = normalize_choice(&self.style, VALID_STYLES, DEFAULT_STYLE);
         self.bar = normalize_choice(&self.bar, VALID_BARS, DEFAULT_BAR);
+        if self.bar == "thin" {
+            self.bar = "line".to_string();
+        }
         self.icons = normalize_choice(&self.icons, VALID_ICONS, DEFAULT_ICONS);
         self.anim = normalize_choice(&self.anim, VALID_ANIMS, DEFAULT_ANIM);
         self.spinner = normalize_choice(&self.spinner, VALID_SPINNERS, DEFAULT_SPINNER);
@@ -443,7 +446,7 @@ USAGE:
 OPTIONS:
   --theme <name>       Color theme (default: antigravity)
   --style <name>       Layout style: minimal, capsules, ascii, compact
-  --bar <name>         Bar style: blocks, smooth, parallelogram, dots
+  --bar <name>         Bar style: line, blocks, smooth, parallelogram, dots
   --icons <name>       Icon mode: none, unicode, nerd
   --anim <name>        Animation mode: off, subtle, full
   --spinner <name>     Spinner style: braille, orbit, pulse, wave, ascii
@@ -720,5 +723,32 @@ mod tests {
         assert_eq!(cfg.theme, DEFAULT_THEME);
 
         cleanup_parent(&path);
+    }
+
+    #[test]
+    fn bar_defaults_to_line_canonicalizes_thin_and_keeps_blocks_valid() {
+        assert_eq!(DEFAULT_BAR, "line");
+        assert_eq!(ToolbarConfig::default().bar, "line");
+
+        let thin_cfg = ToolbarConfig {
+            bar: " Thin ".to_string(),
+            ..ToolbarConfig::default()
+        }
+        .sanitize();
+        assert_eq!(thin_cfg.bar, "line");
+
+        let line_cfg = ToolbarConfig {
+            bar: "line".to_string(),
+            ..ToolbarConfig::default()
+        }
+        .sanitize();
+        assert_eq!(line_cfg.bar, "line");
+
+        let blocks_cfg = ToolbarConfig {
+            bar: "blocks".to_string(),
+            ..ToolbarConfig::default()
+        }
+        .sanitize();
+        assert_eq!(blocks_cfg.bar, "blocks");
     }
 }

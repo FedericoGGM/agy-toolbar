@@ -140,11 +140,14 @@ pub fn pulse_rgb(base: (u8, u8, u8), highlight: (u8, u8, u8), tick: u64) -> (u8,
 }
 
 pub fn wrap_urgent_blink(s: &str, enabled: bool) -> String {
-    if enabled {
-        format!("\x1b[5m{s}\x1b[25m")
-    } else {
-        s.to_string()
+    if !enabled || s.is_empty() {
+        return s.to_string();
     }
+    if !s.contains("\x1b[0m") {
+        return format!("\x1b[5m{s}\x1b[25m");
+    }
+    let core = s.strip_suffix("\x1b[0m").unwrap_or(s);
+    format!("\x1b[5m{}\x1b[0m", core.replace("\x1b[0m", "\x1b[0;5m"))
 }
 
 #[cfg(test)]
@@ -331,5 +334,20 @@ mod tests {
     fn wrap_urgent_blink_toggles_ansi_blink() {
         assert_eq!(wrap_urgent_blink("ALERT", true), "\x1b[5mALERT\x1b[25m");
         assert_eq!(wrap_urgent_blink("ALERT", false), "ALERT");
+        assert_eq!(wrap_urgent_blink("", true), "");
+    }
+
+    #[test]
+    fn wrap_urgent_blink_preserves_blink_across_multi_span_resets() {
+        let pill =
+            "\x1b[33m\u{e0b6}\x1b[0m\x1b[43m\x1b[30m\x1b[1mASK\x1b[0m\x1b[33m\u{e0b4}\x1b[0m";
+        let blinked = wrap_urgent_blink(pill, true);
+        assert_eq!(
+            blinked,
+            "\x1b[5m\x1b[33m\u{e0b6}\x1b[0;5m\x1b[43m\x1b[30m\x1b[1mASK\x1b[0;5m\x1b[33m\u{e0b4}\x1b[0m"
+        );
+        assert!(blinked.ends_with("\x1b[0m"));
+        assert!(!blinked.strip_suffix("\x1b[0m").unwrap().contains("\x1b[0m"));
+        assert_eq!(wrap_urgent_blink(pill, false), pill);
     }
 }
